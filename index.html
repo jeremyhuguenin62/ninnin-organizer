@@ -1066,6 +1066,2134 @@ function renderTimerPanel(){
           <button class="chat-close" onclick="closeTimer()">✕</button>
         </div>
         <div style="padding:20px;">
+          \( {t.label ? `<div class="timer-label"> \){escapeHtml(t.label)}</div>` : ''}
+          <div class="timer-presets">
+            ${presets.map(p=>`<button class="timer-preset \( {t.duration===p*60?'active':''}" onclick="setTimerPreset( \){p})">${p} min</button>`).join('')}
+          </div>
+          <div class="timer-ring-wrap">
+            <svg width="160" height="160" viewBox="0 0 160 160">
+              <circle cx="80" cy="80" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="10"></circle>
+              <circle cx="80" cy="80" r="${r}" fill="none" stroke="var(--cyan)" stroke-width="10" stroke-linecap="round"
+                stroke-dasharray="\( {circumference}" stroke-dashoffset=" \){dashoffset}" transform="rotate(-90 80 80)"
+                style="transition: stroke-dashoffset 1s linear;"></circle>
+            </svg>
+            <div class="timer-display">${fmtTime(t.remaining)}</div>
+          </div>
+          <div class="timer-controls">
+            ${t.running
+              ? `<button class="timer-btn secondary" onclick="pauseTimer()">⏸ Pause</button>`
+              : `<button class="timer-btn primary" onclick="startTimer()">▶ ${t.remaining===t.duration?'Démarrer':'Reprendre'}</button>`
+            }
+            <button class="timer-btn secondary" onclick="resetTimer()">↺ Réinitialiser</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderNoteCard(n){
+  const showCheck = n.category === "Tâches" || n.category === "Courses";
+  const isTask = n.category === "Tâches";
+  const menuOpen = noteMenuOpenId === n.id;
+  return `
+    <div class="note-wrap">
+      <div class="swipe-bg">🗑</div>
+      <div class="note-card ${n.done?'done':''} \( {n.pinned?'pinned':''}" data-id=" \){n.id}" style="--cat-color:${categoryColor(n.category)};">
+        ${showCheck ? `<div class="checkbox \( {n.done?'checked':''}" onclick="toggleDone(' \){n.id}')"></div>` : `<div style="width:22px;flex-shrink:0;text-align:center;color:\( {categoryColor(n.category)};margin-top:2px; font-size:15px;"> \){categoryIcon(n.category)}</div>`}
+        <div class="note-body">
+          <div class="note-text">${escapeHtml(n.text)}</div>
+          <div class="note-meta">
+            <span class="badge" style="background:color-mix(in srgb, \( {categoryColor(n.category)} 16%, transparent); color: \){categoryColor(n.category)};">${categoryIcon(n.category)} ${escapeHtml(n.category)}</span>
+            \( {n.tags.map(t=>`<span class="tag"># \){escapeHtml(t)}</span>`).join('')}
+            ${n.pinned ? `<span class="tag" style="color:var(--gold);">⭐ Priorité</span>` : ''}
+            ${n.date ? `<span class="tag">📅 ${formatShortDate(n.date)}</span>` : ''}
+          </div>
+          \( {datePickerOpenId === n.id ? `<div class="date-picker-inline"><input type="date" value=" \){n.date||''}" onchange="setNoteDate('${n.id}', this.value)"></div>` : ''}
+        </div>
+        <button class="del-btn" onclick="deleteNote('${n.id}')" title="Supprimer">🗑️</button>
+        <div style="position:relative; flex-shrink:0;">
+          <button class="menu-btn" onclick="toggleNoteMenu('${n.id}')">•••</button>
+          ${menuOpen ? `
+            <div style="position:fixed; inset:0; z-index:19;" onclick="noteMenuOpenId=null; render();"></div>
+            <div class="note-menu">
+              <button onclick="noteMenuOpenId=null; toggleDatePicker('${n.id}')">📅 ${n.date?'Changer la date':'Ajouter une date'}</button>
+              <button onclick="noteMenuOpenId=null; togglePriority('\( {n.id}')"> \){n.pinned?'☆ Retirer des priorités':'⭐ Truc du jour'}</button>
+              \( {isTask ? `<button onclick="noteMenuOpenId=null; splitTask(' \){n.id}')">🧩 Découper</button>` : ''}
+              \( {isTask ? `<button onclick="noteMenuOpenId=null; openTimerFor(' \){n.id}')">⏱ Minuteur</button>` : ''}
+              <button onclick="noteMenuOpenId=null; deleteNote('${n.id}')" style="color:var(--danger);">🗑 Supprimer</button>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderEventCard(e){
+
+  return `
+    <div class="event-card">
+      <div class="event-time">${e.time || '—'}</div>
+      <div class="event-text">${escapeHtml(e.text)}</div>
+      <button class="reminder-btn \( {e.reminder?'on':''}" onclick="toggleReminder(' \){e.id}')" title="Rappel">${e.reminder?'🔔':'🔕'}</button>
+      <button class="del-btn" onclick="deleteEvent('${e.id}')" title="Supprimer">🗑️</button>
+    </div>`;
+}
+
+function escapeHtml(str){
+  const d = document.createElement('div'); d.textContent = str; return d.innerHTML;
+}
+
+function submitEvent(){
+  const t = document.getElementById('eventTimeInput').value;
+  const txt = document.getElementById('eventTextInput').value;
+  addEvent(state.selectedDate, t, txt);
+  document.getElementById('eventTextInput').value = '';
+}
+
+function renderCalendar(){
+  const y = state.calYear, m = state.calMonth;
+  const firstOfMonth = new Date(y, m, 1);
+  let startOffset = (firstOfMonth.getDay() + 6) % 7;
+  const startDate = new Date(y, m, 1 - startOffset);
+
+  const weeks = [];
+  let cursor = new Date(startDate);
+  for(let w=0; w<6; w++){
+    const days = [];
+    for(let d=0; d<7; d++){ days.push(new Date(cursor)); cursor.setDate(cursor.getDate()+1); }
+    weeks.push(days);
+  }
+
+  const todayStr = fmtDate(today);
+  const rangeDates = (state.rangeSelecting && state.rangeStart) ? datesInRange(state.rangeStart, state.rangeEnd || state.rangeStart) : [];
+
+  const gridHtml = weeks.map(days => {
+    const wk = isoWeekNumber(days[0]);
+    return `<div class="cal-wk-num">${wk}</div>` + days.map(d => {
+      const dStr = fmtDate(d);
+      const isOther = d.getMonth() !== m;
+      const hasEvents = state.events.some(e=>e.date===dStr) || state.notes.some(n=>n.date===dStr);
+
+      const status = state.dayStatuses ? state.dayStatuses[dStr] : null;
+      let cellClasses = [];
+      if(dStr === todayStr) cellClasses.push('today');
+      if(dStr === state.selectedDate && !state.rangeSelecting) cellClasses.push('selected');
+      if(isOther) cellClasses.push('other-month');
+      if(rangeDates.includes(dStr)) cellClasses.push('range-selected');
+
+      if (status === 'off') {
+        cellClasses.push('offday');
+      } else if (status === 'vacation') {
+        cellClasses.push('vacationday');
+      } else if (isWorkDay(d)) {
+        cellClasses.push('workday');
+      }
+      return `<div class="cal-cell \( {cellClasses.join(' ')}" data-date=" \){dStr}">
+        <div>${d.getDate()}</div>
+        ${hasEvents ? '<div class="cal-dot"></div>' : ''}
+      </div>`;
+    }).join('');
+  }).join('');
+
+  const selDateObj = new Date(state.selectedDate + 'T00:00:00');
+  const dayEvents = state.events.filter(e=>e.date===state.selectedDate).sort((a,b)=>(a.time||'99:99').localeCompare(b.time||'99:99'));
+  const dayNotes = state.notes.filter(n=>n.date===state.selectedDate);
+  const dayLabel = selDateObj.toLocaleDateString('fr-FR', {weekday:'long', day:'numeric', month:'long'});
+  const notifOk = typeof Notification !== 'undefined';
+  const notifGranted = notifOk && Notification.permission === 'granted';
+
+  const currentDayStatus = (state.dayStatuses && state.dayStatuses[state.selectedDate]) || 'normal';
+
+  return `
+    <div class="cal-header">
+      <button class="cal-nav-btn" onclick="changeMonth(-1)">‹</button>
+      <h2>${MOIS[m]} ${y}</h2>
+      <button class="cal-nav-btn" onclick="changeMonth(1)">›</button>
+    </div>
+    ${notifOk ? `<button class="bell-btn \( {notifGranted?'granted':''}" onclick="requestNotifPermission()"> \){notifGranted?'🔔 Rappels activés':'🔕 Activer les rappels'}</button>` : ''}
+
+    <div class="cal-legend">
+      <span><span class="legend-triangle"></span>Travail</span>
+      <span><span class="legend-triangle-off"></span>Congé (bleu canard)</span>
+      <span><span class="legend-triangle-vacation"></span>Vacances 🌴☀️</span>
+      <span><span class="legend-swatch" style="background:var(--cyan);"></span>Rendez-vous / note</span>
+    </div>
+
+    <!-- Sélecteurs de couleurs uniquement ici -->
+    <div style="margin:12px 0; padding:12px; background:var(--surface-2); border-radius:12px; border:1px solid var(--border);">
+      <div style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">Couleurs du planning</div>
+      <div style="display:flex; gap:15px; flex-wrap:wrap;">
+        <label style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
+          Travail : <input type="color" id="picker-travail" value="#1b6e4c" style="cursor:pointer; border:none; width:30px; height:30px; padding:0; background:none;">
+        </label>
+        <label style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
+          Congés : <input type="color" id="picker-conges" value="#0f6674" style="cursor:pointer; border:none; width:30px; height:30px; padding:0; background:none;">
+        </label>
+        <label style="font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer;">
+          Vacances : <input type="color" id="picker-vacances" value="#e8b96a" style="cursor:pointer; border:none; width:30px; height:30px; padding:0; background:none;">
+        </label>
+      </div>
+    </div>
+
+    ${state.rangeSelecting ? `
+      <div class="range-bar">
+        <span>\( {!state.rangeEnd || state.rangeStart===state.rangeEnd ? ` \){formatShortDate(state.rangeStart)}` : `Du ${formatShortDate(state.rangeStart)} au ${formatShortDate(state.rangeEnd)}`}</span>
+        <button class="range-cancel-btn" onclick="cancelRangeSelect()">✕ Annuler</button>
+      </div>
+      ${state.rangeStart ? `
+        <div class="day-status-selector">
+          <button class="day-status-btn normal active" onclick="applyStatusToRange('normal')">Normal</button>
+          <button class="day-status-btn off active" style="background:var(--teal); color:#fff;" onclick="applyStatusToRange('off')">Congé</button>
+          <button class="day-status-btn vacation active" style="background:var(--sand); color:#3a2a00;" onclick="applyStatusToRange('vacation')">Vacances</button>
+        </div>
+      ` : ''}
+    ` : ''}
+
+    <div class="cal-grid">
+      <div class="cal-wk-label">Sem.</div>
+      \( {JOURS.map(j=>`<div class="cal-day-label"> \){j}</div>`).join('')}
+      ${gridHtml}
+    </div>
+
+    ${!state.rangeSelecting ? `
+    <div class="day-detail">
+      <h3>${dayLabel}</h3>
+
+      <div class="day-status-selector">
+        <button class="day-status-btn normal \( {currentDayStatus==='normal'?'active':''}" onclick="setDayStatus(' \){state.selectedDate}', 'normal')">Automatique</button>
+        <button class="day-status-btn off \( {currentDayStatus==='off'?'active':''}" onclick="setDayStatus(' \){state.selectedDate}', 'off')">Congé 🦆</button>
+        <button class="day-status-btn vacation \( {currentDayStatus==='vacation'?'active':''}" onclick="setDayStatus(' \){state.selectedDate}', 'vacation')">Vacances 🌴☀️</button>
+      </div>
+
+      ${dayEvents.length === 0 && dayNotes.length === 0 ? `<div style="color:var(--text-muted); font-size:13px;">Rien de prévu</div>` : ''}
+      ${dayEvents.map(renderEventCard).join('')}
+      ${dayNotes.map(renderNoteCard).join('')}
+      <div class="event-add-bar">
+        <input type="time" id="eventTimeInput">
+        <input id="eventTextInput" placeholder="Nouveau rendez-vous..." onkeydown="if(event.key==='Enter') submitEvent()">
+        <button onclick="submitEvent()" style="background:var(--cyan); color:#ffffff; border:none; border-radius:12px; padding:0 18px; font-weight:800; font-size:18px; cursor:pointer; box-shadow:0 3px 10px color-mix(in srgb, var(--cyan) 25%, transparent);">+</button>
+      </div>
+      <div style="font-size:11px; color:var(--text-muted); margin-top:10px;">Les rappels fonctionnent tant que cette page reste ouverte dans un onglet.</div>
+    </div>
+    ` : ''}
+  `;
+}
+
+function renderToday(){
+  const todayStr = fmtDate(today);
+  const working = isWorkDay(today);
+  const todaysEvents = state.events.filter(e=>e.date===todayStr).sort((a,b)=>(a.time||'99:99').localeCompare(b.time||'99:99'));
+  const todaysNotes = state.notes.filter(n=>n.date===todayStr);
+  const pendingTasks = state.notes.filter(n=>n.category==='Tâches' && !n.done && !n.date);
+  const pinnedNote = state.notes.find(n=>n.pinned && !n.done);
+
+  const status = state.dayStatuses ? state.dayStatuses[todayStr] : null;
+  let bannerIcon = '💼';
+  let bannerTitle = "Tu travailles aujourd'hui";
+  if (status === 'vacation') {
+    bannerIcon = '🌴☀️';
+    bannerTitle = "Tu es en Vacances !";
+  } else if (status === 'off') {
+    bannerIcon = '🦆';
+    bannerTitle = "Jour de congé posé";
+  } else if (!working) {
+    bannerIcon = '🌴';
+    bannerTitle = "Pas de travail aujourd'hui";
+  }
+
+  let tasksSectionHtml = '';
+  if(state.settings.focusMode){
+    if(pendingTasks.length === 0){
+      tasksSectionHtml = `<div style="color:var(--text-muted); font-size:13px;">Rien en attente 🎉</div>`;
+    } else {
+      const idx = state.focusIndex % pendingTasks.length;
+      const t = pendingTasks[idx];
+      tasksSectionHtml = `
+        <div class="focus-badge">Tâche ${idx+1} / ${pendingTasks.length}</div>
+        <div class="focus-card" style="margin-top:10px;">
+          <div class="fc-check" onclick="toggleDone('${t.id}')">✓</div>
+          <div class="fc-text">${escapeHtml(t.text)}</div>
+          <div class="fc-actions">
+            <button class="fc-skip" onclick="focusNext(${pendingTasks.length})">Suivant →</button>
+          </div>
+        </div>
+      `;
+    }
+  } else {
+    tasksSectionHtml = pendingTasks.length === 0 ? `<div style="color:var(--text-muted); font-size:13px;">Rien en attente 🎉</div>` : pendingTasks.map(renderNoteCard).join('');
+  }
+
+  return `
+    ${pinnedNote ? `
+      <div class="priority-banner">
+        <div class="star">⭐</div>
+        <div>
+          <div class="label">Le truc du jour</div>
+          <div style="font-weight:700; font-size:15px;">${escapeHtml(pinnedNote.text)}</div>
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="today-banner ${working?'working':'off'}">
+      <div style="font-size:28px;">${bannerIcon}</div>
+      <div>
+        <div style="font-weight:700;">${bannerTitle}</div>
+        <div style="font-size:12px; color:var(--text-muted);">Semaine ${isoWeekNumber(today)} · ${today.toLocaleDateString('fr-FR',{weekday:'long', day:'numeric', month:'long'})}</div>
+      </div>
+    </div>
+
+    <div class="section-title">📅 Rendez-vous du jour</div>
+    ${todaysEvents.length === 0 ? `<div style="color:var(--text-muted); font-size:13px;">Aucun rendez-vous aujourd'hui</div>` : todaysEvents.map(renderEventCard).join('')}
+
+    ${todaysNotes.length > 0 ? `
+      <div class="section-title">📝 Notes du jour</div>
+      ${todaysNotes.map(renderNoteCard).join('')}
+    ` : ''}
+
+    <div class="section-title">✅ Tâches en attente ${state.settings.focusMode ? '· mode focus 🎯' : ''}</div>
+    ${tasksSectionHtml}
+
+    <div style="margin-top:24px; display:flex; gap:8px;">
+      <button class="brain-submit" style="margin-top:0; flex:1;" onclick="openBrainDump()">🧠 Vide-tête</button>
+      <button class="timer-preset" style="padding:0 16px;" onclick="openTimerStandalone()">⏱</button>
+    </div>
+  `;
+}
+function focusNext(len){ state.focusIndex = (state.focusIndex + 1) % len; render(); }
+
+function openBrainDump(){ state.brainDumpOpen = true; render(); setTimeout(()=>{ const el=document.getElementById('brainInput'); if(el) el.focus(); },50); }
+function closeBrainDump(){ state.brainDumpOpen = false; render(); }
+
+async function submitBrainDump(){
+  const input = document.getElementById('brainInput');
+  const text = input.value.trim();
+  if(!text || state.brainDumpLoading) return;
+  if(!hasApiKey()){ showToast('Ajoute ta clé API dans les réglages'); return; }
+  state.brainDumpLoading = true;
+  render();
+
+  const notesSummary = state.notes.map(n => `- [\( {n.id}] ( \){n.category}) ${n.text}`).join('\n') || '(aucune)';
+  const todayLabel = today.toLocaleDateString('fr-FR', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+
+  const systemPrompt = `Tu tries un "vide-tête" : l'utilisateur balance ses pensées en vrac, tu dois les trier en notes et rendez-vous. Nous sommes le ${todayLabel} (année ${today.getFullYear()}), utilise ça pour résoudre "demain", "vendredi", etc.
+Catégories de notes valides : ${categoryNames().join(', ')}.
+Notes existantes (pour éviter les doublons) :
+${notesSummary}
+
+Réponds UNIQUEMENT avec un JSON de cette forme, sans aucun autre texte ni markdown :
+{"actions":[{"type":"add","category":"Tâches","text":"...","tags":[]}]}
+Types possibles : "add" (note) avec category/text/tags/date optionnel, ou "addEvent" avec date/time/text. Découpe chaque pensée distincte en une action séparée.`;
+
+  try{
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method:"POST",
+      headers: apiHeaders(),
+      body: JSON.stringify({
+        model:"claude-sonnet-4-6",
+        max_tokens: 800,
+        system: systemPrompt,
+        messages:[{role:"user", content:text}]
+      })
+    });
+    const data = await response.json();
+    const txt = (data.content||[]).map(c=>c.text||'').join('').trim();
+    const cleaned = txt.replace(/```json|```/g,'').trim();
+    const parsed = JSON.parse(cleaned);
+    if(parsed.actions && parsed.actions.length){
+      applyActions(parsed.actions);
+      showToast(parsed.actions.length + ' élément(s) trié(s) ✓');
+    } else {
+      showToast('Rien à trier');
+    }
+    input.value = '';
+    state.brainDumpOpen = false;
+  }catch(e){
+    showToast('Le tri a échoué, réessaie');
+  }
+  state.brainDumpLoading = false;
+  render();
+}
+
+function renderSearchResults(){
+  const q = state.searchQuery.trim().toLowerCase();
+  if(!q) return `<div class="empty-state"><div class="icon">🔍</div><div>Tape pour chercher dans tes notes et rendez-vous</div></div>`;
+  const matchedNotes = state.notes.filter(n => n.text.toLowerCase().includes(q) || n.category.toLowerCase().includes(q) || n.tags.some(t=>t.toLowerCase().includes(q)));
+  const matchedEvents = state.events.filter(e => e.text.toLowerCase().includes(q));
+  if(matchedNotes.length===0 && matchedEvents.length===0){
+    return `<div class="empty-state"><div class="icon">◌</div><div>Aucun résultat pour "${escapeHtml(state.searchQuery)}"</div></div>`;
+  }
+  return `
+    ${matchedNotes.map(n => `
+      <div class="search-result" onclick="jumpToNote('\( {n.id}',' \){n.category}')">
+        <div>${escapeHtml(n.text)}</div>
+        <div class="sr-meta">\( {n.category} \){n.tags.length?' · #'+n.tags.join(' #'):''}</div>
+      </div>
+    `).join('')}
+    ${matchedEvents.map(e => `
+      <div class="search-result" onclick="jumpToEvent('${e.date}')">
+        <div>${escapeHtml(e.text)}</div>
+        <div class="sr-meta">\( {formatShortDate(e.date)} \){e.time?' à '+e.time:''}</div>
+      </div>
+    `).join('')}
+  `;
+}
+function jumpToNote(id, category){
+  state.searchOpen = false; state.searchQuery = '';
+  state.view = 'notes'; state.activeTab = category;
+  render();
+}
+function jumpToEvent(dateStr){
+  state.searchOpen = false; state.searchQuery = '';
+  const d = new Date(dateStr+'T00:00:00');
+  state.view = 'calendar'; state.calMonth = d.getMonth(); state.calYear = d.getFullYear();
+  state.selectedDate = dateStr;
+  render();
+}
+function toggleSearch(){
+  state.searchOpen = !state.searchOpen;
+  if(!state.searchOpen) state.searchQuery = '';
+  render();
+  if(state.searchOpen) setTimeout(()=>{ const el=document.getElementById('searchInput'); if(el) el.focus(); }, 50);
+}
+function onSearchInput(v){ state.searchQuery = v; render(); const el=document.getElementById('searchInput'); if(el){ el.focus(); el.selectionStart = el.selectionEnd = el.value.length; } }
+
+function exportList(){
+  const filtered = state.activeTab === "Toutes" ? state.notes : state.notes.filter(n=>n.category===state.activeTab);
+  if(filtered.length === 0){ showToast('Rien à exporter'); return; }
+  const label = state.activeTab === "Toutes" ? "Mes notes" : state.activeTab;
+  const text = label + ' :\n' + filtered.map(n => '- ' + n.text).join('\n');
+  if(navigator.share){
+    navigator.share({text}).catch(()=>{});
+  } else if(navigator.clipboard){
+    navigator.clipboard.writeText(text).then(()=> showToast('Copié dans le presse-papier !')).catch(()=> showToast('Impossible de copier'));
+  } else {
+    showToast('Export non supporté sur cet appareil');
+  }
+}
+
+function requestNotifPermission(){
+  if(typeof Notification === 'undefined'){ showToast('Notifications non supportées ici'); return; }
+  Notification.requestPermission().then(()=>{ render(); rescheduleAllReminders(); });
+}
+function toggleReminder(id){
+  const e = state.events.find(e=>e.id===id);
+  if(!e) return;
+  if(!e.reminder && (typeof Notification === 'undefined' || Notification.permission !== 'granted')){
+    showToast("Active d'abord les rappels (bouton en haut du calendrier)");
+    return;
+  }
+  e.reminder = !e.reminder;
+  saveEvents();
+  scheduleReminder(e);
+  render();
+}
+function scheduleReminder(e){
+  clearTimeout(reminderTimers[e.id]);
+  if(!e.reminder || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  const dt = new Date(e.date + 'T' + (e.time || '09:00') + ':00');
+  const remindAt = dt.getTime() - 30*60000;
+  const delay = remindAt - Date.now();
+  if(delay > 0 && delay < 20*24*3600*1000){
+    reminderTimers[e.id] = setTimeout(()=>{
+      try{ new Notification('Rappel rendez-vous', {body: e.text + (e.time ? ' à '+e.time : '')}); }catch(err){}
+    }, delay);
+  }
+}
+function rescheduleAllReminders(){
+  state.events.forEach(e => { if(e.reminder) scheduleReminder(e); });
+}
+
+function attachSwipeHandlers(){
+  document.querySelectorAll('.note-card[data-id]').forEach(card => {
+    const id = card.getAttribute('data-id');
+    let startX = null, dx = 0;
+    card.addEventListener('pointerdown', ev => { startX = ev.clientX; dx = 0; card.style.transition = 'none'; });
+    card.addEventListener('pointermove', ev => {
+      if(startX === null) return;
+      dx = Math.min(0, ev.clientX - startX);
+      card.style.transform = 'translateX(' + dx + 'px)';
+    });
+    const end = () => {
+      if(startX === null) return;
+      card.style.transition = 'transform .2s ease';
+      if(dx < -80){ deleteNote(id); }
+      else { card.style.transform = 'translateX(0)'; }
+      startX = null;
+    };
+    card.addEventListener('pointerup', end);
+    card.addEventListener('pointerleave', end);
+  });
+}
+
+function downloadSelfAsFile(){
+  try{
+    const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+    const blob = new Blob([htmlContent], {type:'text/html'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'mes-notes-ia.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(()=> URL.revokeObjectURL(url), 2000);
+    showToast('Téléchargement lancé — regarde en bas de Chrome');
+  }catch(e){
+    showToast('Échec du téléchargement : ' + e.message);
+  }
+}
+
+function exportData(){
+  const payload = { notes: state.notes, events: state.events, dayStatuses: state.dayStatuses, categories: state.categories, exportedAt: new Date().toISOString() };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'mes-notes-backup-'+fmtDate(new Date())+'.json';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('Export téléchargé');
+}
+function triggerImport(){ const el = document.getElementById('importFileInput'); if(el) el.click(); }
+function handleImportFile(input){
+  const file = input.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try{
+      const data = JSON.parse(e.target.result);
+      if(Array.isArray(data.notes)) state.notes = data.notes;
+      if(Array.isArray(data.events)) state.events = data.events;
+      if(data.dayStatuses) state.dayStatuses = data.dayStatuses;
+      if(Array.isArray(data.categories) && data.categories.length) state.categories = data.categories;
+      state.notes.forEach(n=>{ if(n.date === undefined) n.date = null; if(n.pinned === undefined) n.pinned = false; });
+      state.events.forEach(ev=>{ if(ev.reminder === undefined) ev.reminder = false; });
+      saveNotes(); saveEvents(); saveDayStatuses(); saveCategories();
+      showToast('Import réussi ✓');
+      state.settingsOpen = false;
+      render();
+    }catch(err){ showToast('Fichier invalide'); }
+  };
+  reader.readAsText(file);
+  input.value = '';
+}
+
+function setApiKey(v){ state.settings.apiKey = v.trim(); saveSettings(); }
+function hasApiKey(){ return !!(state.settings.apiKey && state.settings.apiKey.length > 10); }
+function apiHeaders(){
+  return {
+    "Content-Type":"application/json",
+    "x-api-key": state.settings.apiKey,
+    "anthropic-version":"2023-06-01",
+    "anthropic-dangerous-direct-browser-access":"true"
+  };
+}
+
+function renderCategoryModal(){
+  const colors = ['cyan','gold','purple','green','danger'];
+  return `
+    <div class="chat-overlay ${state.categoryModalOpen?'open':''}" onclick="if(event.target===this) closeCategoryModal()">
+      <div class="chat-panel" style="height:auto; max-height:60vh;">
+        <div class="chat-header">
+          <div class="title">📁 Nouveau dossier</div>
+          <button class="chat-close" onclick="closeCategoryModal()">✕</button>
+        </div>
+        <div style="padding:20px;">
+          <div class="sheet-row-title" style="margin-bottom:6px;">Nom</div>
+          <input id="newCatName" placeholder="Ex: Santé, Projets..." style="width:100%; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:11px 14px; color:var(--text); font-family:inherit; font-size:14px; margin-bottom:14px;">
+          <div class="sheet-row-title" style="margin-bottom:6px;">Icône (emoji)</div>
+          <input id="newCatIcon" placeholder="▣" maxlength="2" style="width:70px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:11px 14px; color:var(--text); font-family:inherit; font-size:16px; margin-bottom:14px; text-align:center;">
+          <div class="sheet-row-title" style="margin-bottom:8px;">Couleur</div>
+          <div style="display:flex; gap:10px; margin-bottom:18px;">
+            ${colors.map((c,i)=>`
+              <label style="width:32px; height:32px; border-radius:50%; background:var(--${c}); display:block; cursor:pointer; position:relative;">
+                <input type="radio" name="newCatColor" value="${c}" ${i===0?'checked':''} style="opacity:0; position:absolute; inset:0; cursor:pointer;">
+              </label>
+            `).join('')}
+          </div>
+          <button class="brain-submit" onclick="submitNewCategory()">Créer le dossier</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function checkDuplicates(){
+  if(!hasApiKey()){ showToast('Ajoute ta clé API dans les réglages'); return; }
+  if(state.notes.length < 2){ showToast('Pas assez de notes pour comparer'); return; }
+  state.duplicatesOpen = true;
+  state.duplicatesLoading = true;
+  state.duplicateGroups = [];
+  render();
+  const notesSummary = state.notes.map(n => `[${n.id}] ${n.text}`).join('\n');
+  try{
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method:"POST",
+      headers: apiHeaders(),
+      body: JSON.stringify({
+        model:"claude-sonnet-4-6",
+        max_tokens: 800,
+        system: "Tu identifies les notes qui parlent de la même chose ou sont redondantes dans une liste. Réponds UNIQUEMENT avec un JSON, sans aucun autre texte : {\"groups\":[{\"ids\":[\"id1\",\"id2\"],\"suggestion\":\"texte fusionné proposé\"}]}. Ne mets que des groupes de 2 notes ou plus qui se ressemblent vraiment. Si rien ne se ressemble, réponds {\"groups\":[]}.",
+        messages: [{role:"user", content: notesSummary}]
+      })
+    });
+    const data = await response.json();
+    if(!response.ok || data.error) throw new Error((data.error&&data.error.message)||('HTTP '+response.status));
+    const txt = (data.content||[]).map(c=>c.text||'').join('').trim();
+    const cleaned = txt.replace(/```json|```/g,'').trim();
+    const parsed = JSON.parse(cleaned);
+    state.duplicateGroups = (parsed.groups||[]).map(g => ({
+      ...g,
+      notes: g.ids.map(id => state.notes.find(n=>n.id===id)).filter(Boolean)
+    })).filter(g => g.notes.length >= 2);
+  }catch(e){
+    showToast('Vérification échouée : ' + e.message);
+    state.duplicatesOpen = false;
+  }
+  state.duplicatesLoading = false;
+  render();
+}
+function mergeGroup(idx){
+  const g = state.duplicateGroups[idx];
+  if(!g) return;
+  const first = g.notes[0];
+  state.notes.unshift({ id: uid(), text: g.suggestion || first.text, category: first.category, tags: first.tags, done:false, date: first.date, pinned:false, createdAt: Date.now() });
+  const idsToRemove = g.notes.map(n=>n.id);
+  state.notes = state.notes.filter(n => !idsToRemove.includes(n.id));
+  saveNotes();
+  state.duplicateGroups.splice(idx,1);
+  showToast('Notes fusionnées');
+  render();
+}
+function dismissGroup(idx){ state.duplicateGroups.splice(idx,1); render(); }
+function closeDuplicates(){ state.duplicatesOpen = false; render(); }
+function renderDuplicatesPanel(){
+  return `
+    <div class="chat-overlay ${state.duplicatesOpen?'open':''}" onclick="if(event.target===this) closeDuplicates()">
+      <div class="chat-panel" style="height:auto; max-height:75vh;">
+        <div class="chat-header">
+          <div class="title">🔍 Notes en double</div>
+          <button class="chat-close" onclick="closeDuplicates()">✕</button>
+        </div>
+        <div style="padding:20px; overflow-y:auto;">
+          ${state.duplicatesLoading ? `<div class="typing" style="align-self:center;"><span></span><span></span><span></span></div>` : ''}
+          ${!state.duplicatesLoading && state.duplicateGroups.length === 0 ? `<div style="color:var(--text-muted); font-size:13px; text-align:center; padding:20px 0;">Aucun doublon trouvé 🎉</div>` : ''}
+          ${state.duplicateGroups.map((g,idx)=>`
+            <div class="event-card" style="flex-direction:column; align-items:stretch; gap:8px;">
+              \( {g.notes.map(n=>`<div style="font-size:13px; color:var(--text-muted); text-decoration:line-through;"> \){escapeHtml(n.text)}</div>`).join('')}
+              <div style="font-size:14.5px; font-weight:600; margin-top:4px;">→ ${escapeHtml(g.suggestion||'')}</div>
+              <div style="display:flex; gap:8px; margin-top:8px;">
+                <button class="brain-submit" style="margin-top:0; flex:1;" onclick="mergeGroup(${idx})">Fusionner</button>
+                <button class="mini-btn" onclick="dismissGroup(${idx})">Ignorer</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+function toggleSettings(){ state.settingsOpen = !state.settingsOpen; render(); }
+function renderSettingsPanel(){
+  const themes = [
+    {id:'original', label:'Original (Aurora)', c1:'#7dd3fc', c2:'#c4a3ff'},
+    {id:'night', label:'Garde de Nuit', c1:'#171233', c2:'#0b0e1c'},
+    {id:'beach', label:'Plage & Évasion', c1:'#cfeaf4', c2:'#f7f2e4'},
+    {id:'retro', label:'Néo-Rétro', c1:'#ecdcc3', c2:'#b5652f'}
+  ];
+  return `
+    <div class="chat-overlay ${state.settingsOpen?'open':''}" onclick="if(event.target===this) toggleSettings()">
+      <div class="chat-panel" style="height:auto; max-height:80vh;">
+        <div class="chat-header">
+          <div class="title">⚙ Réglages</div>
+          <button class="chat-close" onclick="toggleSettings()">✕</button>
+        </div>
+        <div style="overflow-y:auto; flex:1;">
+        <div class="sheet-row">
+          <div class="sheet-row-title">Clé API Anthropic</div>
+          <input type="password" id="apiKeyInput" placeholder="sk-ant-..." value="${escapeHtml(state.settings.apiKey||'')}"
+            style="width:100%; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:11px 14px; color:var(--text); font-family:inherit; font-size:13px;"
+            onchange="setApiKey(this.value)">
+          <div class="trow-sub" style="margin-top:8px;">Nécessaire pour NinninBot. Elle reste stockée uniquement sur cet appareil.</div>
+        </div>
+        <div class="sheet-row">
+          <div class="sheet-row-title">Thème</div>
+          <div class="theme-row">
+            ${themes.map(t=>`
+              <div class="theme-col" onclick="setTheme('${t.id}', true)">
+                <div class="theme-swatch ${state.settings.theme===t.id?'active':''}" style="background:linear-gradient(135deg, ${t.c1}, ${t.c2});"></div>
+                <div class="theme-swatch-label">${t.label}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+        <div class="sheet-row">
+          <div class="toggle-row">
+            <div>
+              <div class="trow-label">🌙 Mode Nuit Automatique</div>
+              <div class="trow-sub">Passe sur "Garde de Nuit" dès 21h, revient ensuite au thème choisi</div>
+            </div>
+            <div class="switch ${state.settings.autoNightMode?'on':''}" onclick="toggleSetting('autoNightMode')"></div>
+          </div>
+        </div>
+        <div class="sheet-row">
+          <div class="toggle-row">
+            <div>
+              <div class="trow-label">Effets de célébration</div>
+              <div class="trow-sub">Confettis + son quand tu coches une tâche</div>
+            </div>
+            <div class="switch ${state.settings.confetti?'on':''}" onclick="toggleSetting('confetti')"></div>
+          </div>
+        </div>
+        <div class="sheet-row">
+          <div class="toggle-row">
+            <div>
+              <div class="trow-label">Mode Focus</div>
+              <div class="trow-sub">Une seule tâche affichée à la fois dans "Aujourd'hui"</div>
+            </div>
+            <div class="switch ${state.settings.focusMode?'on':''}" onclick="toggleSetting('focusMode')"></div>
+          </div>
+        </div>
+        <div class="sheet-row">
+          <div class="sheet-row-title">Dossiers</div>
+          ${state.categories.map(c=>`
+            <div class="toggle-row" style="padding:8px 0;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="color:\( {categoryColor(c.name)};"> \){c.icon}</span>
+                <span style="font-size:14px;">${escapeHtml(c.name)}</span>
+              </div>
+              <button class="mini-btn" onclick="deleteCategory('${c.name}')">✕</button>
+            </div>
+          `).join('')}
+          <button class="mini-btn" style="margin-top:8px;" onclick="openCategoryModal()">+ Nouveau dossier</button>
+        </div>
+        <div class="sheet-row">
+          <div class="sheet-row-title">Notes en double</div>
+          <button class="brain-submit" style="margin-top:0;" onclick="checkDuplicates()">🔍 Vérifier les doublons</button>
+        </div>
+        <div class="sheet-row">
+          <div class="sheet-row-title">Installation</div>
+          <div class="trow-sub" style="margin-bottom:10px;">Force le téléchargement du fichier brut.</div>
+          <button class="mini-btn" style="width:100%; padding:11px;" onclick="downloadSelfAsFile()">💾 Télécharger cette app</button>
+        </div>
+        <div class="sheet-row" style="border-bottom:none;">
+          <div class="sheet-row-title">Sauvegarde</div>
+          <div class="trow-sub" style="margin-bottom:10px;">Pour transférer tes données vers un autre appareil.</div>
+          <div style="display:flex; gap:8px;">
+            <button class="mini-btn" style="flex:1; padding:11px;" onclick="exportData()">⬇ Exporter</button>
+            <button class="mini-btn" style="flex:1; padding:11px;" onclick="triggerImport()">⬆ Importer</button>
+          </div>
+          <input type="file" id="importFileInput" accept="application/json" style="display:none;" onchange="handleImportFile(this)">
+        </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+function renderBrainDumpPanel(){
+  return `
+    <div class="chat-overlay ${state.brainDumpOpen?'open':''}" onclick="if(event.target===this) closeBrainDump()">
+      <div class="chat-panel" style="height:auto; max-height:70vh;">
+        <div class="chat-header">
+          <div class="title">🧠 Vide-tête</div>
+          <button class="chat-close" onclick="closeBrainDump()">✕</button>
+        </div>
+        <div style="padding:20px;">
+          <div style="font-size:13px; color:var(--text-muted); margin-bottom:10px;">Balance tout ce qui te passe par la tête, NinninBot trie en notes et rendez-vous.</div>
+          <textarea id="brainInput" class="brain-textarea" placeholder="Ex: acheter du pain, appeler le médecin..."></textarea>
+          <button class="brain-submit" onclick="submitBrainDump()" \( {state.brainDumpLoading?'disabled':''}> \){state.brainDumpLoading?'Tri en cours...':'Trier avec IA'}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+function toggleChat(open){
+  state.chatOpen = open;
+  render();
+  if(open) setTimeout(()=>{ const el=document.getElementById('chatInput'); if(el) el.focus(); }, 50);
+}
+
+function render(){
+  const app = document.getElementById('app');
+  const filtered = state.activeTab === "Toutes" ? state.notes : state.notes.filter(n=>n.category===state.activeTab);
+
+  const viewTitles = {today:"Aujourd'hui", notes:"Mes Notes", calendar:"Calendrier"};
+  const viewSubtitle = state.view==='notes'
+    ? state.notes.length+' note'+(state.notes.length!==1?'s':'')
+    : state.view==='calendar' ? state.events.length+' rendez-vous'
+    : 'vue du jour';
+
+  let mainContent = '';
+  if(state.searchOpen && state.searchQuery.trim()){
+    mainContent = renderSearchResults();
+  } else if(state.view === 'today'){
+    mainContent = renderToday();
+  } else if(state.view === 'notes'){
+    mainContent = `
+      <div class="cat-select">
+        ${state.categories.map(c=>`<div class="cat-chip \( {addBarCategory===c.name?'selected':''}" onclick="setAddCat(' \){c.name}')">${c.icon} ${c.name}</div>`).join('')}
+        <button class="mini-btn" onclick="openCategoryModal()" title="Nouvelle catégorie">+ Dossier</button>
+        <button class="export-btn" onclick="exportList()">⇪ Exporter</button>
+      </div>
+      <div class="add-bar">
+        <input id="quickInput" placeholder="Ajouter une note..." onkeydown="if(event.key==='Enter') submitQuickAdd()">
+        <button onclick="submitQuickAdd()">+</button>
+      </div>
+      ${filtered.length === 0 ? `
+        <div class="empty-state">
+          <div class="icon">◌</div>
+          <div>${state.loaded ? 'Rien ici pour le moment' : 'Chargement...'}</div>
+        </div>
+      ` : filtered.map(renderNoteCard).join('')}
+    `;
+  } else {
+    mainContent = renderCalendar();
+  }
+
+  app.innerHTML = `
+    <header>
+      <div class="header-top">
+        <div>
+          <h1>${viewTitles[state.view]}</h1>
+          <p>${viewSubtitle} · assistant connecté</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-shrink:0;">
+          <button class="icon-btn ${state.searchOpen?'active-search':''}" onclick="toggleSearch()">🔍</button>
+          <button class="icon-btn" onclick="toggleSettings()">⚙</button>
+        </div>
+      </div>
+      ${state.searchOpen ? `
+        <div class="search-row">
+          <input id="searchInput" placeholder="Chercher dans notes et rendez-vous..." value="${escapeHtml(state.searchQuery)}" oninput="onSearchInput(this.value)">
+        </div>
+      ` : ''}
+    </header>
+
+    ${state.view === 'notes' && !(state.searchOpen && state.searchQuery.trim()) ? `
+    <div class="tabs">
+      ${["Toutes",...categoryNames()].map(c=>`
+        <div class="tab \( {state.activeTab===c?'active':''}" onclick="setTab(' \){c}')">${c}</div>
+      `).join('')}
+    </div>
+    ` : ''}
+    <main>${mainContent}</main>
+
+    <nav class="bottom-nav">
+      <button class="bn-item ${state.view==='today'?'active':''}" onclick="setView('today')">
+        <span class="bn-icon">☀</span><span class="bn-label">Aujourd'hui</span>
+      </button>
+      <button class="bn-item ${state.view==='notes'?'active':''}" onclick="setView('notes')">
+        <span class="bn-icon">🗒</span><span class="bn-label">Notes</span>
+      </button>
+      <button class="bn-item ${state.view==='calendar'?'active':''}" onclick="setView('calendar')">
+        <span class="bn-icon">📆</span><span class="bn-label">Calendrier</span>
+      </button>
+    </nav>
+
+    <button class="chat-fab" onclick="toggleChat(true)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+      </svg>
+    </button>
+
+    <div class="chat-overlay ${state.chatOpen?'open':''}" onclick="if(event.target===this) toggleChat(false)">
+      <div class="chat-panel">
+        <div class="chat-header">
+          <div class="title"><span class="bot-avatar">◉</span>NinninBot</div>
+          <button class="chat-close" onclick="toggleChat(false)">✕</button>
+        </div>
+        <div class="chat-messages" id="chatMessages">
+          ${state.chatMessages.map(m=>`<div class="msg \( {m.role}"> \){escapeHtml(m.text)}</div>`).join('')}
+          ${state.loading ? `<div class="typing"><span></span><span></span><span></span></div>` : ''}
+        </div>
+        <div class="chat-input-bar">
+          <textarea id="chatInput" rows="1" placeholder="Écris ici..." onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); sendChat();}"></textarea>
+          <button class="chat-send" onclick="sendChat()" ${state.loading?'disabled':''}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    ${renderSettingsPanel()}
+    ${renderBrainDumpPanel()}
+    ${renderTimerPanel()}
+    ${renderCategoryModal()}
+    ${renderDuplicatesPanel()}
+
+    \( {state.toast ? `<div class="toast"> \){escapeHtml(state.toast)}</div>` : ''}
+  `;
+
+  if(state.chatOpen){
+    const cm = document.getElementById('chatMessages');
+    if(cm) cm.scrollTop = cm.scrollHeight;
+  }
+  attachCalendarHandlers();
+  attachSwipeHandlers();
+}
+
+async function sendChat(){
+  const input = document.getElementById('chatInput');
+  const text = input.value.trim();
+  if(!text || state.loading) return;
+  if(!hasApiKey()){
+    state.chatMessages.push({role:'user', text});
+    state.chatMessages.push({role:'assistant', text:"Il me faut une clé API pour fonctionner. Ajoute-la dans les Réglages (⚙)."});
+    input.value = '';
+    render();
+    return;
+  }
+  input.value = '';
+  state.chatMessages.push({role:'user', text});
+  state.loading = true;
+  render();
+
+  const notesSummary = state.notes.map(n => `- [\( {n.id}] ( \){n.category}\( {n.done?', fait':''} \){n.date?', datée '+n.date:''}) \( {n.text} \){n.tags.length?' #'+n.tags.join(' #'):''}`).join('\n') || '(aucune note actuellement)';
+  const eventsSummary = state.events.map(e => `- [${e.id}] \( {e.date} \){e.time?' à '+e.time:''} : ${e.text}`).join('\n') || '(aucun rendez-vous actuellement)';
+  const todayLabel = today.toLocaleDateString('fr-FR', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+
+  const systemPrompt = `Tu est NinninBot, l'assistant personnel intégré dans l'app de notes et calendrier de l'utilisateur. Tu réponds en français, de façon naturelle et concise.
+
+Nous sommes le ${todayLabel} (année en cours : ${today.getFullYear()}).
+
+Planning de travail de l'utilisateur : les semaines paires (numéro de semaine pair) il travaille mercredi, jeudi, vendredi ; les semaines impaires il travaille lundi, mardi, samedi, dimanche. Utilise ça si on te demande s'il travaille tel jour (sauf si un statut congé/vacances a été posé sur cette date).
+
+État actuel des réglages de l'app : mode focus ${state.settings.focusMode ? 'activé' : 'désactivé'}, effets de célébration \( {state.settings.confetti ? 'activés' : 'désactivés'}, thème actuel " \){state.settings.theme}", mode nuit automatique ${state.settings.autoNightMode ? 'activé' : 'désactivé'}.
+
+Voici les notes actuelles de l'utilisateur :
+${notesSummary}
+
+Voici les rendez-vous actuels dans son calendrier :
+${eventsSummary}
+
+Catégories de notes valides : ${categoryNames().join(', ')}.
+
+Si l'utilisateur te demande d'ajouter/modifier/cocher/supprimer/dater une note, OU d'ajouter/supprimer un rendez-vous, tu DOIS inclure à la toute fin de ta réponse un bloc JSON (et un seul), sur sa propre ligne, sans texte après, au format exact suivant :
+###ACTIONS###{"actions":[{"type":"add","category":"Courses","text":"Lait","tags":[]}]}
+
+Types d'action possibles :
+- {"type":"add","category":"...","text":"...","tags":[...],"date":"YYYY-MM-DD ou omis"}  (nouvelle note)
+- {"type":"toggle","id":"..."}  (coche/décoche une note existante)
+- {"type":"delete","id":"..."}  (supprime une note)
+- {"type":"update","id":"...","text":"..."}  (modifie le texte d'une note)
+- {"type":"setNoteDate","id":"...","date":"YYYY-MM-DD"}  (associe une date à une note existante)
+- {"type":"addEvent","date":"YYYY-MM-DD","time":"HH:MM ou null","text":"..."}  (nouveau rendez-vous)
+- {"type":"deleteEvent","id":"..."}  (supprime un rendez-vous)
+- {"type":"toggleSetting","key":"focusMode, confetti ou autoNightMode"}  (active/désactive un réglage de l'app)
+- {"type":"setTheme","theme":"original, night, beach ou retro"}  (change le thème visuel)
+- {"type":"setDayStatus","date":"YYYY-MM-DD","status":"normal, off ou vacation"}  (marque un jour congé/vacances/normal)
+
+N'inclus le bloc ###ACTIONS### que si une action réelle est nécessaire.`;
+
+  const history = state.chatMessages.filter(m=>m.role==='user'||m.role==='assistant').slice(-10).map(m => ({role: m.role, content: m.text}));
+
+  try{
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: apiHeaders(),
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 1000,
+        system: systemPrompt,
+        messages: history
+      })
+    });
+    const data = await response.json();
+
+    if(!response.ok || data.error){
+      const errMsg = (data.error && data.error.message) || ('HTTP ' + response.status);
+      throw new Error(errMsg);
+    }
+
+    let fullText = (data.content || []).map(c => c.text || '').join('');
+
+    let actionNote = null;
+    const marker = '###ACTIONS###';
+    const idx = fullText.indexOf(marker);
+    if(idx !== -1){
+      const jsonPart = fullText.slice(idx + marker.length).trim();
+      fullText = fullText.slice(0, idx).trim();
+      try{
+        const parsed = JSON.parse(jsonPart);
+        if(parsed.actions && parsed.actions.length){
+          applyActions(parsed.actions);
+          actionNote = parsed.actions.length + ' mise(s) à jour';
+        }
+      }catch(e){ console.error('action parse failed', e); }
+    }
+
+    if(fullText) state.chatMessages.push({role:'assistant', text: fullText});
+    if(actionNote) state.chatMessages.push({role:'action-tag', text: '✓ ' + actionNote});
+  }catch(e){
+    state.chatMessages.push({role:'assistant', text: "Erreur technique : " + (e && e.message ? e.message : String(e))});
+  }
+  state.loading = false;
+  render();
+}
+
+function applyActions(actions){
+  actions.forEach(a => {
+    if(a.type === 'add'){
+      const cat = categoryNames().includes(a.category) ? a.category : 'Idées';
+      state.notes.unshift({id: uid(), text: a.text || '', category: cat, tags: a.tags || [], done:false, date: a.date || null, pinned:false, createdAt: Date.now()});
+    } else if(a.type === 'toggle'){
+      const n = state.notes.find(n=>n.id===a.id);
+      if(n) n.done = !n.done;
+    } else if(a.type === 'delete'){
+      state.notes = state.notes.filter(n=>n.id!==a.id);
+    } else if(a.type === 'update'){
+      const n = state.notes.find(n=>n.id===a.id);
+      if(n && a.text) n.text = a.text;
+    } else if(a.type === 'setNoteDate'){
+      const n = state.notes.find(n=>n.id===a.id);
+      if(n) n.date = a.date || null;
+    } else if(a.type === 'addEvent'){
+      state.events.push({id: uid(), date: a.date, time: a.time || null, text: a.text || '', reminder:false});
+    } else if(a.type === 'deleteEvent'){
+      clearTimeout(reminderTimers[a.id]);
+      state.events = state.events.filter(e=>e.id!==a.id);
+    } else if(a.type === 'toggleSetting'){
+      if(['focusMode','confetti','autoNightMode'].includes(a.key)){
+        state.settings[a.key] = !state.settings[a.key];
+        saveSettings();
+        if(a.key === 'autoNightMode') checkNightMode(true);
+      }
+    } else if(a.type === 'setTheme'){
+      if(['original','night','beach','retro'].includes(a.theme)){
+        state.settings.theme = a.theme;
+        state.settings.nightModeActiveTheme = null;
+        applyTheme();
+        saveSettings();
+      }
+    } else if(a.type === 'setDayStatus'){
+      if(a.date){
+        if(a.status === 'normal'){ delete state.dayStatuses[a.date]; }
+        else if(a.status === 'off' || a.status === 'vacation'){ state.dayStatuses[a.date] = a.status; }
+        saveDayStatuses();
+      }
+    }
+  });
+  state.events.sort((a,b)=> (a.time||'99:99').localeCompare(b.time||'99:99'));
+  saveNotes();
+  saveEvents();
+}
+
+loadNotes();
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(()=>{});
+    });
+  }
+  // --- GESTION DES COULEURS DYNAMIQUES ---
+const colorPickers = {
+  travail: document.getElementById('picker-travail'),
+  conges: document.getElementById('picker-conges'),
+  vacances: document.getElementById('picker-vacances')
+};
+
+let savedColors = JSON.parse(localStorage.getItem('ninnin-colors')) || {
+  travail: '#1b6e4c', conges: '#0f6674', vacances: '#e8b96a'
+};
+
+function applyColors() {
+  const root = document.documentElement;
+  Object.keys(savedColors).forEach(type => {
+    root.style.setProperty(`--color-${type}`, savedColors[type]);
+    if(colorPickers[type]) colorPickers[type].value = savedColors[type];
+  });
+}
+
+Object.keys(colorPickers).forEach(type => {
+  if(colorPickers[type]) {
+    colorPickers[type].addEventListener('input', (e) => {
+      savedColors[type] = e.target.value;
+      localStorage.setItem('ninnin-colors', JSON.stringify(savedColors));
+      applyColors();
+    });
+  }
+});
+applyColors(); // Applique au démarrage
+
+// --- SÉLECTION TACTILE SUR LE CALENDRIER ---
+let isSelecting = false;
+let pressTimer = null;
+
+const calGrid = document.querySelector('.cal-grid');
+if (calGrid) {
+  calGrid.addEventListener('touchstart', (e) => {
+    const cell = e.target.closest('.cal-cell');
+    if (!cell || cell.classList.contains('other-month')) return;
+
+    pressTimer = setTimeout(() => {
+      isSelecting = true;
+      document.querySelectorAll('.cal-cell.range-selected').forEach(c => c.classList.remove('range-selected'));
+      cell.classList.add('range-selected');
+      if (navigator.vibrate) navigator.vibrate(40);
+    }, 450); // 450 millisecondes pour déclencher l'appui long
+  });
+
+  calGrid.addEventListener('touchmove', (e) => {
+    if (!isSelecting) {
+      clearTimeout(pressTimer);
+      return;
+    }
+    e.preventDefault();
+    const touch = e.touches[0];
+    const targetEl = document.elementFromPoint(touch.clientX, touch.clientY);
+    const currentCell = targetEl ? targetEl.closest('.cal-cell') : null;
+
+    if (currentCell && !currentCell.classList.contains('other-month')) {
+      currentCell.classList.add('range-selected');
+    }
+  }, { passive: false });
+
+  calGrid.addEventListener('touchend', () => {
+    clearTimeout(pressTimer);
+    if (isSelecting) {
+      isSelecting = false;
+      const selectedCells = document.querySelectorAll('.cal-cell.range-selected');
+      console.log(selectedCells.length + " jours sélectionnés.");
+      // Vous pouvez ajouter ici l'ouverture de votre fenêtre d'ajout d'événement
+    }
+  });
+}
+
+</script>
+</body>
+</html>    --teal:#0f6674;
+    --sand:#e8b96a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color: transparent;}
+  html,body{margin:0; padding:0; height:100%; color:var(--text); font-family:'Inter',sans-serif; overflow:hidden;}
+  body{
+    background:
+      radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--cyan) 11%, transparent), transparent 45%),
+      radial-gradient(circle at 88% 10%, color-mix(in srgb, var(--purple) 9%, transparent), transparent 42%),
+      radial-gradient(circle at 85% 92%, color-mix(in srgb, var(--gold) 9%, transparent), transparent 40%),
+      radial-gradient(circle at 8% 90%, color-mix(in srgb, var(--green) 8%, transparent), transparent 40%),
+      var(--bg);
+  }
+  .bot-avatar{
+    width:26px; height:26px; border-radius:50%; flex-shrink:0;
+    background:var(--cyan);
+    display:flex; align-items:center; justify-content:center; font-size:13px; color:#ffffff;
+  }
+  h1,h2,h3,.display{font-family:'Manrope',sans-serif; letter-spacing:-0.01em;}
+  .num{font-family:'Manrope',sans-serif; font-weight:700;}
+  button{-webkit-tap-highlight-color:transparent;}
+  button:active{transform:scale(0.96);}
+
+  #app{display:flex; flex-direction:column; height:100vh; height:100dvh; position:relative; z-index:1;}
+
+  @keyframes fadeInUp{ from{opacity:0; transform:translateY(4px);} to{opacity:1; transform:translateY(0);} }
+  @keyframes fadeIn{ from{opacity:0;} to{opacity:1;} }
+
+  header{
+    padding:18px 20px 14px;
+    background:linear-gradient(180deg, color-mix(in srgb, var(--surface-solid) 85%, transparent), color-mix(in srgb, var(--surface-solid) 30%, transparent));
+    border-bottom:1px solid var(--border);
+    flex-shrink:0;
+  }
+  .header-top{display:flex; align-items:center; justify-content:space-between;}
+  header h1{margin:0; font-size:26px; font-weight:700; display:flex; align-items:center; gap:10px; letter-spacing:0.01em;}
+
+  header p{margin:4px 0 0; font-size:13px; color:var(--text-muted);}
+  .icon-btn{
+    background:var(--surface-2); border:1px solid var(--border); color:var(--text-muted);
+    width:42px; height:42px; border-radius:12px; display:flex; align-items:center; justify-content:center;
+    cursor:pointer; font-size:17px; flex-shrink:0;
+  }
+  .icon-btn.active-search{color:var(--cyan); border-color:var(--cyan);}
+
+  .search-row{margin-top:10px; animation:fadeIn .15s;}
+  .search-row input{
+    width:100%; background:var(--surface-2); border:1px solid var(--border); border-radius:10px;
+    padding:10px 14px; color:var(--text); font-size:14px; font-family:inherit;
+  }
+  .search-row input:focus{outline:none; border-color:var(--cyan);}
+
+  .bottom-nav{
+    position:fixed; bottom:0; left:0; right:0; z-index:55;
+    background:#ffffff;
+    border-top:1px solid var(--border);
+    box-shadow:0 -2px 12px rgba(0,0,0,0.06);
+    display:flex; padding-bottom:env(safe-area-inset-bottom);
+  }
+  .bn-item{
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+    padding:10px 4px 8px; background:none; border:none; color:var(--text-muted); cursor:pointer;
+    font-family:inherit;
+  }
+  .bn-item .bn-icon{font-size:22px; line-height:1;}
+  .bn-item .bn-label{font-size:11px; font-weight:700;}
+  .bn-item.active{color:var(--cyan);}
+  .bn-item.active .bn-icon{filter:drop-shadow(0 0 8px color-mix(in srgb, var(--cyan) 60%, transparent));}
+
+  .tabs{
+    display:flex; gap:8px; padding:12px 16px 0; overflow-x:auto; flex-shrink:0;
+    scrollbar-width:none;
+  }
+  .tabs::-webkit-scrollbar{display:none;}
+  .tab{
+    padding:9px 18px; border-radius:20px; font-size:13.5px; font-weight:700;
+    background:var(--surface-2); border:1px solid var(--border); color:var(--text-muted);
+    white-space:nowrap; cursor:pointer; transition:all .15s;
+  }
+  .tab.active{background:var(--cyan); border-color:var(--cyan); color:#ffffff; box-shadow:0 3px 12px color-mix(in srgb, var(--cyan) 30%, transparent);}
+
+  main{flex:1; overflow-y:auto; padding:16px; padding-bottom:150px; animation:fadeIn .2s;}
+
+  .add-bar{ display:flex; gap:8px; margin-bottom:16px; }
+  .add-bar input{
+    flex:1; background:var(--surface); border:1px solid var(--border); border-radius:12px;
+    padding:14px 16px; color:var(--text); font-size:15px; font-family:inherit;
+  }
+  .add-bar input:focus{outline:none; border-color:var(--cyan);}
+  .add-bar button{
+    background:var(--cyan); color:#ffffff; border:none; border-radius:12px; padding:0 22px;
+    font-weight:800; font-size:20px; cursor:pointer; flex-shrink:0; box-shadow:0 4px 14px color-mix(in srgb, var(--cyan) 25%, transparent);
+  }
+
+  .cat-select{ display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; align-items:center; }
+  .cat-chip{
+    font-size:12px; padding:7px 13px; border-radius:10px; border:1px solid var(--border); font-weight:700;
+    background:var(--surface-2); color:var(--text-muted); cursor:pointer; transition:all .15s;
+  }
+  .cat-chip.selected{border-color:var(--gold); color:#1a1200; background:var(--gold); box-shadow:0 3px 12px color-mix(in srgb, var(--gold) 30%, transparent);}
+  .export-btn{
+    margin-left:auto; font-size:11px; padding:7px 12px; border-radius:10px; border:1px solid var(--border);
+    background:var(--surface-2); color:var(--cyan); cursor:pointer; font-weight:700;
+  }
+
+  .note-wrap{position:relative; margin-bottom:10px; border-radius:var(--radius); overflow:hidden;}
+  .swipe-bg{
+    position:absolute; inset:0; background:linear-gradient(135deg,#ff8a75,var(--danger));
+    display:flex; align-items:center; justify-content:flex-end; padding-right:22px; font-size:18px;
+  }
+  .note-card{
+    position:relative; z-index:1; background:var(--surface);
+    border:1px solid var(--border); border-left:3px solid var(--cat-color, var(--border)); border-radius:var(--radius);
+    box-shadow:0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06);
+    padding:14px; display:flex; gap:12px; align-items:flex-start;
+    transition:transform .18s ease; animation:fadeInUp .25s ease;
+  }
+  .note-card.done{opacity:0.45;}
+  .checkbox{
+    width:22px; height:22px; border-radius:6px; border:2px solid var(--cyan-dim); flex-shrink:0;
+    display:flex; align-items:center; justify-content:center; cursor:pointer; margin-top:2px;
+    transition: all .15s;
+  }
+  .checkbox.checked{background:var(--cyan); border-color:var(--cyan);}
+  .checkbox.checked::after{content:"✓"; color:#ffffff; font-size:13px; font-weight:bold;}
+  .note-body{flex:1; min-width:0;}
+  .note-text{font-size:15px; line-height:1.4; word-wrap:break-word;}
+  .note-card.done .note-text{text-decoration:line-through;}
+  .note-meta{display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; align-items:center;}
+  .badge{font-size:10px; padding:4px 9px; border-radius:7px; font-weight:700; text-transform:uppercase; letter-spacing:0.03em;}
+  .badge.Tâches{background:color-mix(in srgb, var(--cyan) 18%, transparent); color:var(--cyan);}
+  .badge.Courses{background:color-mix(in srgb, var(--gold) 18%, transparent); color:var(--gold);}
+  .badge.Voyages{background:rgba(164,99,255,0.18); color:var(--purple);}
+  .badge.Idées{background:rgba(255,92,114,0.18); color:var(--danger);}
+  .tag{font-size:10px; padding:3px 8px; border-radius:6px; background:var(--surface-2); color:var(--text-muted);}
+  .date-btn{
+    font-size:10px; padding:3px 8px; border-radius:6px; background:var(--surface-2); color:var(--text-muted);
+    border:1px solid var(--border); cursor:pointer;
+  }
+  .date-picker-inline{margin-top:6px;}
+  .date-picker-inline input{
+    background:var(--surface-2); border:1px solid var(--border); border-radius:8px; color:var(--text);
+    padding:6px 8px; font-family:inherit; font-size:12px;
+  }
+  .del-btn{
+    background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:16px;
+    padding:4px 6px; flex-shrink:0; opacity:0.6;
+  }
+  .menu-btn{
+    background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:18px;
+    padding:4px 10px; flex-shrink:0; letter-spacing:1px;
+  }
+  .note-menu{
+    position:absolute; right:0; top:100%; margin-top:4px; background:var(--surface-2); border:1px solid var(--border);
+    border-radius:12px; padding:6px; min-width:190px; z-index:20; box-shadow:0 8px 24px rgba(0,0,0,0.4);
+    display:flex; flex-direction:column; gap:1px;
+  }
+  .note-menu button{
+    background:none; border:none; color:var(--text); text-align:left; padding:10px 12px; border-radius:8px;
+    font-size:13.5px; cursor:pointer; font-family:inherit;
+  }
+  .note-menu button:active{background:var(--surface);}
+  .empty-state{text-align:center; padding:60px 20px; color:var(--text-muted);}
+  .empty-state .icon{font-size:38px; margin-bottom:12px; filter:drop-shadow(0 0 12px color-mix(in srgb, var(--cyan) 35%, transparent));}
+
+  .today-banner{
+    padding:16px; border-radius:var(--radius); margin-bottom:18px;
+    border:1px solid var(--border); display:flex; align-items:center; gap:12px;
+    box-shadow:0 1px 2px rgba(16,24,40,0.04), 0 2px 6px rgba(16,24,40,0.05);
+  }
+  .today-banner.working{
+    background:color-mix(in srgb, var(--green) 10%, white);
+    border-color:color-mix(in srgb, var(--green) 25%, transparent);
+  }
+  .today-banner.working, .today-banner.working *{ color:var(--green); }
+  .today-banner.off{background:var(--surface);}
+  .today-banner .dot{width:10px; height:10px; border-radius:50%; flex-shrink:0;}
+  .today-banner.working .dot{background:var(--green); box-shadow:0 0 8px 2px var(--green);}
+  .today-banner.off .dot{background:var(--text-muted);}
+  .section-title{
+    font-size:12.5px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;
+    margin:22px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--border);
+  }
+  .section-title:first-of-type{margin-top:0;}
+
+  .chat-fab{
+    position:fixed; bottom:calc(84px + env(safe-area-inset-bottom)); right:20px; width:58px; height:58px; border-radius:50%;
+    background:var(--cyan);
+    box-shadow:0 4px 16px rgba(0,0,0,0.4);
+    border:none; cursor:pointer; display:flex; align-items:center; justify-content:center;
+    z-index:56; transition: transform .15s;
+  }
+  .chat-fab:active{transform:scale(0.92);}
+  .chat-fab svg{width:26px; height:26px;}
+
+  .chat-overlay{
+    position:fixed; inset:0; background:rgba(5,8,12,0.6); z-index:60;
+    display:flex; align-items:flex-end; justify-content:center;
+    opacity:0; pointer-events:none; transition:opacity .2s;
+  }
+  .chat-overlay.open{opacity:1; pointer-events:auto;}
+  .chat-panel{
+    width:100%; max-width:520px; height:82vh; background:color-mix(in srgb, var(--surface-solid) 85%, transparent);
+    border-radius:20px 20px 0 0; border:1px solid var(--border); border-bottom:none;
+    display:flex; flex-direction:column; transform:translateY(20px); transition:transform .2s;
+  }
+  .chat-overlay.open .chat-panel{transform:translateY(0);}
+  .chat-header{
+    padding:16px; border-bottom:1px solid var(--border); display:flex; align-items:center;
+    justify-content:space-between; flex-shrink:0;
+  }
+  .chat-header .title{display:flex; align-items:center; gap:8px; font-weight:700; font-size:16px;}
+  .chat-close{
+    background:var(--surface-2); border:1px solid var(--border); color:var(--text-muted); font-size:16px; cursor:pointer;
+    width:32px; height:32px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex-shrink:0;
+  }
+  .chat-messages{flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px;}
+  .msg{max-width:82%; padding:10px 14px; border-radius:14px; font-size:14.5px; line-height:1.45; animation:fadeInUp .2s ease;}
+  .msg.user{align-self:flex-end; background:linear-gradient(135deg, #3a7d8f, var(--cyan-dim)); color:#eafcff; border-bottom-right-radius:4px;}
+  .msg.assistant{align-self:flex-start; background:linear-gradient(135deg, rgba(50,64,82,0.9), rgba(32,42,56,0.9)); border-bottom-left-radius:4px;}
+  .msg.action-tag{align-self:flex-start; font-size:12px; color:var(--gold); background:color-mix(in srgb, var(--gold) 8%, transparent); padding:6px 12px; border-radius:10px;}
+  .typing{align-self:flex-start; display:flex; gap:4px; padding:12px 14px;}
+  .typing span{width:6px; height:6px; border-radius:50%; background:var(--text-muted); animation:bounce 1.2s infinite;}
+  .typing span:nth-child(2){animation-delay:.15s;} .typing span:nth-child(3){animation-delay:.3s;}
+  @keyframes bounce{0%,60%,100%{transform:translateY(0); opacity:.5;} 30%{transform:translateY(-4px); opacity:1;}}
+  .chat-input-bar{
+    padding:12px 14px; border-top:1px solid var(--border); display:flex; gap:8px; flex-shrink:0;
+    padding-bottom:max(12px, env(safe-area-inset-bottom));
+  }
+  .chat-input-bar textarea{
+    flex:1; background:var(--surface-2); border:1px solid var(--border); border-radius:14px;
+    padding:10px 14px; color:var(--text); font-family:inherit; font-size:14.5px; resize:none;
+    max-height:100px;
+  }
+  .chat-input-bar textarea:focus{outline:none; border-color:var(--cyan);}
+  .chat-send{
+    background:var(--cyan); border:none; border-radius:14px; width:42px; height:42px; flex-shrink:0;
+    display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  .chat-send:disabled{opacity:0.4;}
+
+  .cal-header{display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;}
+  .cal-header h2{margin:0; font-size:19px; font-weight:700; text-transform:capitalize;}
+  .cal-nav-btn{
+    background:var(--surface-2); border:1px solid var(--border); color:var(--cyan); width:38px; height:38px;
+    border-radius:12px; font-size:17px; cursor:pointer; display:flex; align-items:center; justify-content:center;
+    box-shadow:0 2px 8px rgba(0,0,0,0.25); transition:transform .1s;
+  }
+  .bell-btn{
+    font-size:12px; padding:8px 14px; border-radius:12px; border:1px solid var(--border); background:var(--surface-2);
+    color:var(--text-muted); cursor:pointer; margin-bottom:12px; display:inline-flex; align-items:center; gap:6px; font-weight:700;
+  }
+  .bell-btn.granted{color:var(--green); border-color:var(--green); background:color-mix(in srgb, var(--green) 10%, transparent);}
+  .cal-grid{display:grid; grid-template-columns:32px repeat(7,1fr); gap:5px;}
+  .cal-wk-label, .cal-day-label{
+    font-size:10px; color:var(--text-muted); text-align:center; padding:4px 0; font-weight:600; text-transform:uppercase;
+  }
+  .cal-wk-num{
+    font-size:10px; color:var(--cyan-dim); display:flex; align-items:center; justify-content:center;
+    font-weight:700;
+  }
+  .cal-cell{
+    aspect-ratio:1; border-radius:9px; background:var(--surface); border:1px solid var(--border);
+    display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding:4px 2px;
+    cursor:pointer; position:relative; font-size:12px; transition: background .15s, border-color .15s;
+    user-select: none;
+    touch-action: none;
+  }
+  .cal-cell.today{border-color:var(--cyan); }
+  .cal-cell.selected{background:color-mix(in srgb, var(--cyan) 18%, transparent); border-color:var(--cyan);}
+  .cal-cell.other-month{opacity:0.3;}
+  .cal-cell.workday::after{
+    content:''; position:absolute; bottom:0; right:0; width:0; height:0;
+    border-style:solid; border-width:0 0 11px 11px;
+    border-color:transparent transparent var(--green) transparent;
+    border-bottom-right-radius:9px;
+  }
+  .cal-cell.offday{
+    background-color: color-mix(in srgb, var(--teal) 18%, var(--surface)) !important;
+  }
+  .cal-cell.offday::after{
+    content:''; position:absolute; bottom:0; right:0; width:0; height:0;
+    border-style:solid; border-width:0 0 11px 11px;
+    border-color:transparent transparent var(--teal) transparent;
+    border-bottom-right-radius:9px;
+  }
+  .cal-cell.vacationday{
+    background-color: color-mix(in srgb, var(--sand) 30%, var(--surface)) !important;
+  }
+  .cal-cell.vacationday::after{
+    content:''; position:absolute; bottom:0; right:0; width:0; height:0;
+    border-style:solid; border-width:0 0 11px 11px;
+    border-color:transparent transparent var(--sand) transparent;
+    border-bottom-right-radius:9px;
+  }
+  .cal-cell.range-selected{
+    background-color: color-mix(in srgb, var(--cyan) 22%, var(--surface)) !important;
+    border-color: var(--cyan);
+  }
+  .cal-dot{width:4px; height:4px; border-radius:50%; background:var(--cyan); margin-top:2px;}
+  .cal-legend{display:flex; gap:14px; margin-bottom:12px; font-size:11px; color:var(--text-muted); flex-wrap:wrap;}
+  .cal-legend span{display:flex; align-items:center; gap:5px;}
+  .legend-swatch{width:9px; height:9px; border-radius:3px; display:inline-block;}
+  .legend-triangle{
+    width:0; height:0; border-style:solid; border-width:0 0 9px 9px;
+    border-color:transparent transparent var(--color-travail, var(--green)) transparent; display:inline-block;
+  }
+  .legend-triangle-off{
+    width:0; height:0; border-style:solid; border-width:0 0 9px 9px;
+    border-color:transparent transparent var(--color-conges, var(--teal)) transparent; display:inline-block;
+  }
+  .legend-triangle-vacation{
+    width:0; height:0; border-style:solid; border-width:0 0 9px 9px;
+    border-color:transparent transparent var(--color-vacances, var(--sand)) transparent; display:inline-block;
+  }
+  .day-detail{margin-top:20px;}
+  .day-detail h3{font-size:14px; color:var(--text-muted); font-weight:600; margin:0 0 10px; text-transform:capitalize;}
+  .event-card{
+    background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px;
+    box-shadow:0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06);
+    margin-bottom:8px; display:flex; align-items:center; gap:10px; animation:fadeInUp .2s ease;
+  }
+  .event-time{font-size:12px; font-weight:700; color:var(--cyan); flex-shrink:0; min-width:44px;}
+  .event-text{flex:1; font-size:14px;}
+  .event-add-bar{display:flex; gap:8px; margin-top:10px;}
+  .event-add-bar input[type=time]{
+    background:var(--surface); border:1px solid var(--border); border-radius:10px; color:var(--text);
+    padding:10px; font-family:inherit; font-size:13px; width:90px; flex-shrink:0;
+  }
+  .reminder-btn{background:none; border:none; cursor:pointer; font-size:15px; opacity:0.55; flex-shrink:0;}
+  .reminder-btn.on{opacity:1;}
+
+  .search-result{
+    background:var(--surface); border:1px solid var(--border); border-radius:12px;
+    box-shadow:0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06);
+    padding:12px 14px; margin-bottom:8px; cursor:pointer; animation:fadeInUp .2s ease;
+  }
+  .search-result .sr-meta{font-size:11px; color:var(--text-muted); margin-top:4px;}
+
+  .toast{
+    position:fixed; bottom:96px; left:50%; transform:translateX(-50%);
+    background:var(--surface-solid); border:1px solid var(--cyan); color:var(--cyan);
+    padding:9px 18px; border-radius:20px; font-size:13px; z-index:80; animation:fadeIn .2s;
+  }
+
+  /* ---------- Themes ---------- */
+  [data-theme="original"]{
+    --bg:#1c2340; --surface:rgba(45,50,80,0.55); --surface-solid:#242a4a; --surface-2:rgba(58,64,100,0.6);
+    --border:rgba(255,255,255,0.16); --cyan:#7dd3fc; --cyan-dim:#2b5f6e; --gold:#fbbf6b; --purple:#c4a3ff; --green:#6ee7b7; --danger:#ff8fa3;
+    --text:#f5f7ff; --text-muted:#aab0c8;
+    --teal:#3ee6d0; --sand:#ffd88a;
+  }
+  [data-theme="original"] body{
+    background-size: 200% 200%, 200% 200%, 200% 200%, 200% 200%, 100% 100%;
+    animation: auroraFlow 16s ease-in-out infinite;
+    background:
+      radial-gradient(circle at 20% 20%, rgba(125,211,252,0.6), transparent 55%),
+      radial-gradient(circle at 80% 20%, rgba(196,163,255,0.55), transparent 55%),
+      radial-gradient(circle at 80% 80%, rgba(110,231,183,0.5), transparent 55%),
+      radial-gradient(circle at 20% 80%, rgba(255,143,163,0.45), transparent 55%),
+      var(--bg);
+  }
+  @keyframes auroraFlow{
+    0%{background-position: 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0 0;}
+    50%{background-position: 30% 40%, 70% 60%, 60% 40%, 40% 60%, 0 0;}
+    100%{background-position: 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0 0;}
+  }
+  [data-theme="original"] .note-card,
+  [data-theme="original"] .event-card,
+  [data-theme="original"] .search-result,
+  [data-theme="original"] .today-banner,
+  [data-theme="original"] .priority-banner,
+  [data-theme="original"] .focus-card,
+  [data-theme="original"] .chat-panel,
+  [data-theme="original"] .cal-cell,
+  [data-theme="original"] header,
+  [data-theme="original"] .bottom-nav{
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  [data-theme="original"] .bottom-nav{ background:rgba(27,30,48,0.65); }
+
+  [data-theme="night"]{
+    --bg:#0b0e1c; --surface:#141a2e; --surface-solid:#141a2e; --surface-2:#1c2438;
+    --border:#262f47; --cyan:#7c9eff; --cyan-dim:#2c3a63; --gold:#e0b568; --purple:#b389f0; --green:#5fd9a8; --danger:#f0708a;
+    --text:#eef0fb; --text-muted:#8b93b3;
+    --teal:#38b9ac; --sand:#d9a35f;
+  }
+  [data-theme="night"] body{
+    background: linear-gradient(160deg, #171233 0%, #0b0e1c 55%, #1a0f26 100%);
+  }
+  [data-theme="night"] .bottom-nav{ background:#141a2e; }
+
+  [data-theme="beach"]{
+    --bg:#f3f9fc; --surface:#ffffff; --surface-solid:#ffffff; --surface-2:#eaf4f8;
+    --border:#dcedf3; --cyan:#2ba9d1; --cyan-dim:#cfeaf4; --gold:#e0a63f; --purple:#9c8ce0; --green:#2f9e73; --danger:#e3667a;
+    --text:#1c2b33; --text-muted:#66808c;
+    --teal:#0e8f8a; --sand:#e6b86a;
+  }
+  [data-theme="beach"] body{
+    background: linear-gradient(160deg, #eaf7fb 0%, #f7f2e4 100%);
+  }
+  [data-theme="beach"] .bottom-nav{ background:#ffffff; }
+
+  [data-theme="retro"]{
+    --bg:#f4ece0; --surface:#fffaf3; --surface-solid:#fffaf3; --surface-2:#ece0cd;
+    --border:#e2d3ba; --cyan:#b5652f; --cyan-dim:#f0dcc4; --gold:#c98a3a; --purple:#9c7256; --green:#7c8c5a; --danger:#b5544a;
+    --text:#3a2a1e; --text-muted:#8a7360;
+    --teal:#5c7d6e; --sand:#d9a860;
+  }
+  [data-theme="retro"] body{
+    background: linear-gradient(160deg, #f7efe3 0%, #ecdcc3 100%);
+  }
+  [data-theme="retro"] .bottom-nav{ background:#fffaf3; }
+
+  /* ---------- Confetti ---------- */
+  .confetti-piece{ position:fixed; top:-12px; width:8px; height:14px; z-index:200; pointer-events:none; animation:confettiFall 1.6s linear forwards; border-radius:2px; }
+  @keyframes confettiFall{ to{ transform:translateY(115vh) rotate(720deg); opacity:0.25; } }
+
+  /* ---------- Mini buttons on note cards ---------- */
+  .mini-btn{
+    font-size:12px; padding:3px 8px; border-radius:6px; background:var(--surface-2); color:var(--text-muted);
+    border:1px solid var(--border); cursor:pointer;
+  }
+  .mini-btn.starred{color:var(--gold); border-color:var(--gold);}
+  .mini-btn.active{background:var(--cyan); color:#ffffff; border-color:var(--cyan);}
+  .note-card.pinned{box-shadow:0 0 0 1px var(--gold), 0 4px 16px color-mix(in srgb, var(--gold) 15%, transparent);}
+
+  /* ---------- Pinned priority banner ---------- */
+  .priority-banner{
+    padding:16px; border-radius:var(--radius); margin-bottom:18px;
+    border:1px solid var(--gold); background:linear-gradient(135deg, color-mix(in srgb, var(--gold) 16%, transparent), color-mix(in srgb, var(--gold) 3%, transparent));
+    box-shadow:0 1px 2px rgba(16,24,40,0.04), 0 2px 6px rgba(16,24,40,0.05);
+    display:flex; align-items:center; gap:12px;
+  }
+  .priority-banner .star{font-size:24px; flex-shrink:0;}
+  .priority-banner .label{font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--gold); font-weight:700; margin-bottom:2px;}
+
+  /* ---------- Focus card ---------- */
+  .focus-card{
+    background:var(--surface); border:1px solid var(--cyan); border-radius:20px;
+    box-shadow:0 2px 6px rgba(16,24,40,0.05), 0 4px 12px rgba(16,24,40,0.06);
+    padding:28px 20px; text-align:center; animation:fadeInUp .25s ease;
+  }
+  .focus-card .fc-text{font-size:19px; font-weight:700; margin:14px 0 20px; line-height:1.35;}
+  .focus-card .fc-check{
+    width:56px; height:56px; border-radius:50%; border:3px solid var(--cyan); margin:0 auto 16px;
+    display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:26px; color:var(--cyan);
+  }
+  .focus-card .fc-actions{display:flex; gap:10px; justify-content:center;}
+  .focus-card .fc-skip{
+    background:var(--surface-2); border:1px solid var(--border); color:var(--text-muted); padding:11px 18px;
+    border-radius:12px; font-size:13px; font-weight:700; cursor:pointer; box-shadow:0 3px 10px rgba(0,0,0,0.2);
+  }
+  .focus-badge{font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em; font-weight:700;}
+
+  /* ---------- Settings / Brain dump panels ---------- */
+  .sheet-row{padding:14px 18px; border-bottom:1px solid var(--border);}
+  .sheet-row-title{font-size:12px; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); font-weight:700; margin-bottom:10px;}
+  .theme-row{display:flex; gap:12px; flex-wrap:wrap;}
+  .theme-swatch{
+    width:44px; height:44px; border-radius:50%; cursor:pointer; border:2px solid transparent; position:relative; flex-shrink:0;
+  }
+  .theme-swatch.active{border-color:var(--text);}
+  .theme-swatch-label{font-size:10px; text-align:center; margin-top:4px; color:var(--text-muted); max-width:60px;}
+  .theme-col{display:flex; flex-direction:column; align-items:center; gap:2px; width:64px;}
+  .toggle-row{display:flex; align-items:center; justify-content:space-between; padding:6px 0;}
+  .toggle-row .trow-label{font-size:14px; font-weight:600;}
+  .toggle-row .trow-sub{font-size:11px; color:var(--text-muted); margin-top:2px;}
+  .switch{width:44px; height:26px; border-radius:14px; background:var(--surface-2); border:1px solid var(--border); position:relative; cursor:pointer; flex-shrink:0;}
+  .switch::after{content:''; position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%; background:var(--text-muted); transition:all .15s;}
+  .switch.on{background:var(--cyan); border-color:var(--cyan);}
+  .switch.on::after{left:20px; background:#ffffff;}
+
+  .brain-textarea{
+    width:100%; min-height:120px; background:var(--surface-2); border:1px solid var(--border); border-radius:14px;
+    padding:14px; color:var(--text); font-family:inherit; font-size:14.5px; resize:none;
+  }
+  .brain-textarea:focus{outline:none; border-color:var(--cyan);}
+  .brain-submit{
+    margin-top:12px; width:100%; background:var(--cyan); color:#ffffff; border:none;
+    border-radius:14px; padding:14px; font-weight:800; font-size:15px; cursor:pointer;
+    box-shadow:0 4px 10px color-mix(in srgb, var(--cyan) 35%, transparent), 0 1px 2px rgba(16,24,40,0.06);
+    display:flex; align-items:center; justify-content:center; text-align:center; gap:6px;
+  }
+  .brain-submit:disabled{opacity:0.5;}
+
+  /* ---------- Timer ---------- */
+  .timer-presets{display:flex; gap:8px; justify-content:center; margin-bottom:18px;}
+  .timer-preset{
+    background:var(--surface-2); border:1px solid var(--border); color:var(--text-muted); padding:8px 14px;
+    border-radius:10px; font-size:13px; font-weight:700; cursor:pointer;
+  }
+  .timer-preset.active{background:var(--cyan); border-color:var(--cyan); color:#ffffff;}
+  .timer-ring-wrap{display:flex; align-items:center; justify-content:center; margin:10px 0 20px; position:relative;}
+  .timer-display{position:absolute; font-size:32px; font-weight:800;}
+  .timer-label{text-align:center; font-size:14px; color:var(--text-muted); margin-bottom:6px; padding:0 20px;}
+  .timer-controls{display:flex; gap:10px; justify-content:center;}
+  .timer-btn{
+    padding:13px 20px; border-radius:14px; font-weight:700; font-size:14px; cursor:pointer; border:none;
+    box-shadow:0 3px 10px rgba(0,0,0,0.2);
+  }
+  .timer-btn.primary{background:var(--cyan); color:#ffffff;}
+  .timer-btn.secondary{background:var(--surface-2); border:1px solid var(--border); color:var(--text);}
+
+  /* ---------- Day Status Selector (Calendar panel addition) ---------- */
+  .day-status-selector {
+    display: flex; gap: 8px; margin: 12px 0; background: var(--surface-2); padding: 6px; border-radius: 12px; border: 1px solid var(--border);
+  }
+  .day-status-btn {
+    flex: 1; border: none; background: transparent; padding: 8px; border-radius: 8px; font-size: 11px; font-weight: 700; color: var(--text-muted); cursor: pointer; text-align: center; transition: all .15s;
+  }
+  .day-status-btn.active.normal { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+  .day-status-btn.active.off { background: var(--teal); color: #ffffff; }
+  .day-status-btn.active.vacation { background: var(--sand); color: #3a2a00; }
+  .range-bar{
+    display:flex; align-items:center; justify-content:space-between; gap:8px; background:var(--surface-2); border:1px solid var(--border);
+    border-radius:12px; padding:10px 12px; margin-bottom:12px; font-size:12.5px;
+  }
+  .range-cancel-btn{
+    background:none; border:none; color:var(--danger); font-weight:700; font-size:12px; cursor:pointer; flex-shrink:0;
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+function categoryNames(){ return state.categories.map(c=>c.name); }
+const today = new Date();
+const MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+const JOURS = ["Lun","Mar","Mer","Jeu","Ven","Sam","Dim"];
+
+let addBarCategory = "Idées";
+let datePickerOpenId = null;
+let noteMenuOpenId = null;
+function toggleNoteMenu(id){ noteMenuOpenId = noteMenuOpenId===id ? null : id; render(); }
+let reminderTimers = {};
+let nightModeIntervalId = null;
+
+let state = {
+  view: 'today',
+  notes: [],
+  events: [],
+  dayStatuses: {},
+  activeTab: "Toutes",
+  calMonth: today.getMonth(),
+  calYear: today.getFullYear(),
+  selectedDate: fmtDate(today),
+  rangeStart: null,
+  rangeEnd: null,
+  rangeSelecting: false,
+  chatOpen: false,
+  searchOpen: false,
+  searchQuery: '',
+  toast: null,
+  settingsOpen: false,
+  brainDumpOpen: false,
+  brainDumpLoading: false,
+  focusIndex: 0,
+  timer: { open:false, running:false, remaining: 20*60, duration: 20*60, label:'' },
+  settings: { confetti: true, theme: 'original', focusMode: false, apiKey: '', installBannerDismissed: false, autoNightMode: false, nightModeActiveTheme: null },
+  categories: [
+    {name:'Tâches', icon:'☐', colorVar:'cyan'},
+    {name:'Courses', icon:'⛁', colorVar:'gold'},
+    {name:'Voyages', icon:'✈', colorVar:'purple'},
+    {name:'Idées', icon:'✦', colorVar:'danger'}
+  ],
+  categoryModalOpen: false,
+  duplicatesOpen: false,
+  duplicatesLoading: false,
+  duplicateGroups: [],
+  chatMessages: [
+    {role:"assistant", text:"Salut, je suis NinninBot 👋 Je vois tes notes et ton calendrier en direct — dis-moi ce qu'il faut ajouter, ranger ou retrouver."}
+  ],
+  loading: false,
+  loaded: false
+};
+
+function uid(){ return 'n' + Date.now() + Math.random().toString(36).slice(2,7); }
+function fmtDate(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function formatShortDate(dStr){
+  const d = new Date(dStr+'T00:00:00');
+  return d.toLocaleDateString('fr-FR', {day:'numeric', month:'short'});
+}
+
+function isoWeekNumber(d){
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  return Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+}
+
+function isWorkDay(d){
+  const dStr = fmtDate(d);
+  if(state.dayStatuses && state.dayStatuses[dStr]) {
+    if(state.dayStatuses[dStr] === 'off' || state.dayStatuses[dStr] === 'vacation') {
+      return false;
+    }
+  }
+  const wk = isoWeekNumber(d);
+  const dow = d.getDay();
+  if(wk % 2 === 0){ return [3,4,5].includes(dow); }
+  else { return [1,2,6,0].includes(dow); }
+}
+
+function showToast(msg){
+  state.toast = msg;
+  render();
+  setTimeout(()=>{ state.toast = null; render(); }, 2200);
+}
+
+const LS_PREFIX = 'mesnotesia_';
+function lsGet(key){
+  try{ const v = localStorage.getItem(LS_PREFIX+key); return v === null ? null : JSON.parse(v); }
+  catch(e){ return null; }
+}
+function lsSet(key, value){
+  try{ localStorage.setItem(LS_PREFIX+key, JSON.stringify(value)); return true; }
+  catch(e){ console.error('localStorage save failed for '+key, e); return false; }
+}
+
+async function loadNotes(){
+  state.notes = lsGet('notes') || [];
+  state.events = lsGet('events') || [];
+  state.dayStatuses = lsGet('dayStatuses') || {};
+  const savedSettings = lsGet('settings');
+  if(savedSettings) state.settings = Object.assign(state.settings, savedSettings);
+  const savedCategories = lsGet('categories');
+  if(savedCategories && savedCategories.length) state.categories = savedCategories;
+  state.notes.forEach(n=>{ if(n.date === undefined) n.date = null; if(n.pinned === undefined) n.pinned = false; });
+  state.events.forEach(e=>{ if(e.reminder === undefined) e.reminder = false; });
+  state.loaded = true;
+  applyTheme();
+  rescheduleAllReminders();
+  startNightModeWatcher();
+  render();
+}
+async function saveSettings(){ lsSet('settings', state.settings); }
+function applyTheme(){
+  document.body.setAttribute('data-theme', state.settings.theme);
+}
+function setTheme(t, manual){
+  state.settings.theme = t;
+  if(manual) state.settings.nightModeActiveTheme = null;
+  applyTheme(); saveSettings(); render();
+}
+function toggleSetting(key){
+  state.settings[key] = !state.settings[key];
+  saveSettings();
+  if(key === 'autoNightMode'){ checkNightMode(true); }
+  render();
+}
+
+function checkNightMode(force){
+  if(!state.settings.autoNightMode) return;
+  const hour = new Date().getHours();
+  const isNight = (hour >= 21 || hour < 7);
+  if(isNight && state.settings.theme !== 'night'){
+    state.settings.nightModeActiveTheme = state.settings.theme;
+    state.settings.theme = 'night';
+    applyTheme(); saveSettings(); render();
+  } else if(!isNight && state.settings.nightModeActiveTheme){
+    state.settings.theme = state.settings.nightModeActiveTheme;
+    state.settings.nightModeActiveTheme = null;
+    applyTheme(); saveSettings(); render();
+  } else if(force){
+    render();
+  }
+}
+function startNightModeWatcher(){
+  checkNightMode(true);
+  clearInterval(nightModeIntervalId);
+  nightModeIntervalId = setInterval(()=> checkNightMode(false), 60000);
+}
+
+async function saveNotes(){ lsSet('notes', state.notes); }
+async function saveEvents(){ lsSet('events', state.events); }
+async function saveDayStatuses(){ lsSet('dayStatuses', state.dayStatuses); }
+async function saveCategories(){ lsSet('categories', state.categories); }
+
+function addEvent(date, time, text){
+  if(!text || !text.trim()) return;
+  state.events.push({id: uid(), date, time: time || null, text: text.trim(), reminder:false});
+  state.events.sort((a,b)=> (a.time||'99:99').localeCompare(b.time||'99:99'));
+  saveEvents();
+  render();
+}
+function deleteEvent(id){
+  clearTimeout(reminderTimers[id]);
+  state.events = state.events.filter(e=>e.id!==id);
+  saveEvents(); render();
+}
+function setView(v){ state.view = v; render(); }
+function changeMonth(delta){
+  let m = state.calMonth + delta, y = state.calYear;
+  if(m < 0){ m = 11; y--; } if(m > 11){ m = 0; y++; }
+  state.calMonth = m; state.calYear = y;
+  render();
+}
+function selectDay(dateStr){
+  state.selectedDate = dateStr;
+  render();
+}
+function cancelRangeSelect(){
+  state.rangeSelecting = false;
+  state.rangeStart = null; state.rangeEnd = null;
+  render();
+}
+
+let calPressTimer = null;
+let calPressStartDate = null;
+let calLongPressActive = false;
+let calPressStartX = 0, calPressStartY = 0;
+let calPressMoved = false;
+let calDocListenersAdded = false;
+
+function attachCalendarHandlers(){
+  document.querySelectorAll('.cal-cell[data-date]').forEach(cell => {
+    const dStr = cell.getAttribute('data-date');
+    cell.addEventListener('pointerdown', (ev) => {
+      calPressStartDate = dStr;
+      calLongPressActive = false;
+      calPressMoved = false;
+      calPressStartX = ev.clientX; calPressStartY = ev.clientY;
+      clearTimeout(calPressTimer);
+      calPressTimer = setTimeout(() => {
+        calLongPressActive = true;
+        state.rangeSelecting = true;
+        state.rangeStart = calPressStartDate;
+        state.rangeEnd = calPressStartDate;
+        if(navigator.vibrate) navigator.vibrate(15);
+        render();
+      }, 350);
+    });
+  });
+  if(!calDocListenersAdded){
+    calDocListenersAdded = true;
+    document.addEventListener('pointermove', (ev) => {
+      const dx = Math.abs(ev.clientX - calPressStartX), dy = Math.abs(ev.clientY - calPressStartY);
+      if(dx > 6 || dy > 6) calPressMoved = true;
+      if(!calLongPressActive) return;
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const cell = el ? el.closest('.cal-cell[data-date]') : null;
+      if(cell){
+        const dStr = cell.getAttribute('data-date');
+        if(dStr < state.rangeStart){ state.rangeEnd = state.rangeStart; state.rangeStart = dStr; }
+        else { state.rangeEnd = dStr; }
+        render();
+      }
+    });
+    document.addEventListener('pointerup', () => {
+      clearTimeout(calPressTimer);
+      if(calLongPressActive){
+        calLongPressActive = false;
+      } else if(calPressStartDate && !calPressMoved){
+        selectDay(calPressStartDate);
+      }
+      calPressStartDate = null;
+    });
+  }
+}
+function datesInRange(startStr, endStr){
+  const out = [];
+  let cur = new Date(startStr+'T00:00:00');
+  const end = new Date(endStr+'T00:00:00');
+  while(cur <= end){ out.push(fmtDate(cur)); cur.setDate(cur.getDate()+1); }
+  return out;
+}
+function applyStatusToRange(status){
+  if(!state.rangeStart) { showToast('Sélectionne un premier jour'); return; }
+  const endStr = state.rangeEnd || state.rangeStart;
+  const days = datesInRange(state.rangeStart, endStr);
+  days.forEach(d => {
+    if(status === 'normal'){ delete state.dayStatuses[d]; }
+    else { state.dayStatuses[d] = status; }
+  });
+  saveDayStatuses();
+  showToast(days.length + ' jour(s) mis à jour');
+  state.rangeSelecting = false; state.rangeStart = null; state.rangeEnd = null;
+  render();
+}
+
+function setDayStatus(dateStr, status){
+  if(status === 'normal'){
+    delete state.dayStatuses[dateStr];
+  } else {
+    state.dayStatuses[dateStr] = status;
+  }
+  saveDayStatuses();
+  render();
+}
+
+function addNote(text, category, tags, date){
+  if(!text || !text.trim()) return;
+  const note = {
+    id: uid(), text: text.trim(), category: category || "Idées",
+    tags: tags || [], done:false, date: date || null, pinned:false, createdAt: Date.now()
+  };
+  state.notes.unshift(note);
+  saveNotes();
+  render();
+}
+function setTab(c){ state.activeTab = c; render(); }
+function setAddCat(c){ addBarCategory = c; render(); document.getElementById('quickInput').focus(); }
+
+function submitQuickAdd(){
+  const input = document.getElementById('quickInput');
+  if(!input || !input.value.trim()) return;
+  const targetCategory = state.activeTab === "Toutes" ? addBarCategory : state.activeTab;
+  addNote(input.value, targetCategory, []);
+  input.value = '';
+  render();
+}
+
+function dismissInstallBanner(){ state.settings.installBannerDismissed = true; saveSettings(); render(); }
+
+function toggleDone(id){
+  const n = state.notes.find(n=>n.id===id);
+  if(n){
+    n.done = !n.done;
+    saveNotes();
+    if(n.done) celebrate();
+    render();
+  }
+}
+
+const CONFETTI_COLORS = ['#00e5ff','#ffb300','#a463ff','#2fe58a','#ff5c72'];
+function fireConfetti(){
+  for(let i=0;i<32;i++){
+    const el = document.createElement('div');
+    el.className = 'confetti-piece';
+    el.style.left = (Math.random()*100)+'vw';
+    el.style.background = CONFETTI_COLORS[Math.floor(Math.random()*CONFETTI_COLORS.length)];
+    el.style.animationDelay = (Math.random()*0.3)+'s';
+    el.style.animationDuration = (1.2 + Math.random()*0.8)+'s';
+    document.body.appendChild(el);
+    setTimeout(()=> el.remove(), 2200);
+  }
+}
+function beep(freq, duration){
+  try{
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const o = ctx.createOscillator(); const g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.frequency.value = freq; o.type = 'sine';
+    g.gain.setValueAtTime(0.12, ctx.currentTime);
+    o.start(); o.stop(ctx.currentTime + duration/1000);
+    setTimeout(()=> ctx.close(), duration+80);
+  }catch(e){}
+}
+function celebrate(){
+  if(!state.settings.confetti) return;
+  fireConfetti();
+  beep(880,140);
+  setTimeout(()=>beep(1180,160), 150);
+}
+function deleteNote(id){
+  state.notes = state.notes.filter(n=>n.id!==id);
+  saveNotes(); render();
+}
+function toggleDatePicker(id){
+  datePickerOpenId = datePickerOpenId === id ? null : id;
+  render();
+}
+function setNoteDate(id, value){
+  const n = state.notes.find(n=>n.id===id);
+  if(n){ n.date = value || null; saveNotes(); }
+  datePickerOpenId = null;
+  render();
+}
+
+function togglePriority(id){
+  const n = state.notes.find(n=>n.id===id);
+  if(!n) return;
+  const wasPinned = n.pinned;
+  state.notes.forEach(x=> x.pinned = false);
+  n.pinned = !wasPinned;
+  saveNotes(); render();
+}
+
+async function splitTask(id){
+  const n = state.notes.find(n=>n.id===id);
+  if(!n) return;
+  if(!hasApiKey()){ showToast('Ajoute ta clé API dans les réglages'); return; }
+  showToast('Découpage en cours...');
+  try{
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method:"POST",
+      headers: apiHeaders(),
+      body: JSON.stringify({
+        model:"claude-sonnet-4-6",
+        max_tokens: 400,
+        system: "Tu découpes une tâche en 3 à 6 sous-tâches concrètes, courtes et actionnables, en français. Réponds UNIQUEMENT avec un JSON de cette forme, sans aucun autre texte : {\"subtasks\":[\"...\",\"...\"]}",
+        messages: [{role:"user", content: n.text}]
+      })
+    });
+    const data = await response.json();
+    const txt = (data.content||[]).map(c=>c.text||'').join('').trim();
+    const cleaned = txt.replace(/```json|```/g,'').trim();
+    const parsed = JSON.parse(cleaned);
+    if(parsed.subtasks && parsed.subtasks.length){
+      parsed.subtasks.forEach(st => {
+        state.notes.unshift({id: uid(), text: st, category:'Tâches', tags:['sous-tâche'], done:false, date:null, pinned:false, createdAt: Date.now()});
+      });
+      saveNotes();
+      showToast(parsed.subtasks.length + ' sous-tâches ajoutées');
+      render();
+    }
+  }catch(e){
+    showToast('Le découpage a échoué, réessaie');
+  }
+}
+function categoryIcon(cat){
+  const c = state.categories.find(x=>x.name===cat);
+  return c ? c.icon : '•';
+}
+function categoryColor(cat){
+  const c = state.categories.find(x=>x.name===cat);
+  const varName = c ? c.colorVar : 'text-muted';
+  return 'var(--'+varName+')';
+}
+function categoryColorName(cat){
+  const c = state.categories.find(x=>x.name===cat);
+  return c ? c.colorVar : 'cyan';
+}
+function openCategoryModal(){ state.categoryModalOpen = true; render(); setTimeout(()=>{ const el=document.getElementById('newCatName'); if(el) el.focus(); },50); }
+function closeCategoryModal(){ state.categoryModalOpen = false; render(); }
+function submitNewCategory(){
+  const nameInput = document.getElementById('newCatName');
+  const iconInput = document.getElementById('newCatIcon');
+  const colorInput = document.querySelector('input[name="newCatColor"]:checked');
+  const name = nameInput.value.trim();
+  if(!name){ showToast('Donne un nom au dossier'); return; }
+  if(state.categories.some(c=>c.name.toLowerCase()===name.toLowerCase())){ showToast('Ce dossier existe déjà'); return; }
+  state.categories.push({ name, icon: iconInput.value.trim() || '▣', colorVar: colorInput ? colorInput.value : 'cyan' });
+  saveCategories();
+  state.categoryModalOpen = false;
+  addBarCategory = name;
+  render();
+}
+function deleteCategory(name){
+  if(state.notes.some(n=>n.category===name)){ showToast('Vide ce dossier avant de le supprimer'); return; }
+  state.categories = state.categories.filter(c=>c.name!==name);
+  saveCategories();
+  if(addBarCategory===name) addBarCategory = state.categories[0] ? state.categories[0].name : 'Idées';
+  if(state.activeTab===name) state.activeTab = 'Toutes';
+  render();
+}
+
+let timerIntervalId = null;
+function openTimerFor(id){
+  const n = state.notes.find(n=>n.id===id);
+  state.timer = { open:true, running:false, remaining: 20*60, duration: 20*60, label: n ? n.text : '' };
+  render();
+}
+function openTimerStandalone(){
+  state.timer = { open:true, running:false, remaining: 20*60, duration: 20*60, label: '' };
+  render();
+}
+function setTimerPreset(min){
+  if(state.timer.running) return;
+  state.timer.duration = min*60;
+  state.timer.remaining = min*60;
+  render();
+}
+function startTimer(){
+  if(state.timer.running) return;
+  state.timer.running = true;
+  timerIntervalId = setInterval(()=>{
+    state.timer.remaining--;
+    if(state.timer.remaining <= 0){
+      clearInterval(timerIntervalId);
+      state.timer.running = false;
+      state.timer.remaining = 0;
+      celebrate();
+      showToast('Temps écoulé, bravo ! 🎉');
+      render();
+      return;
+    }
+    updateTimerDisplay();
+  }, 1000);
+  render();
+}
+function updateTimerDisplay(){
+  const t = state.timer;
+  const display = document.querySelector('.timer-display');
+  const ring = document.querySelector('.timer-ring-wrap circle:nth-child(2)');
+  if(display) display.textContent = fmtTime(t.remaining);
+  if(ring){
+    const r = 68, circumference = 2*Math.PI*r;
+    const pct = t.duration ? (t.remaining/t.duration) : 0;
+    ring.setAttribute('stroke-dashoffset', circumference*(1-pct));
+  }
+}
+function pauseTimer(){
+  clearInterval(timerIntervalId);
+  state.timer.running = false;
+  render();
+}
+function resetTimer(){
+  clearInterval(timerIntervalId);
+  state.timer.running = false;
+  state.timer.remaining = state.timer.duration;
+  render();
+}
+function closeTimer(){
+  clearInterval(timerIntervalId);
+  state.timer.open = false;
+  state.timer.running = false;
+  render();
+}
+function fmtTime(sec){
+  const m = Math.floor(sec/60), s = sec%60;
+  return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+}
+function renderTimerPanel(){
+  const t = state.timer;
+  const r = 68, circumference = 2*Math.PI*r;
+  const pct = t.duration ? (t.remaining/t.duration) : 0;
+  const dashoffset = circumference * (1-pct);
+  const presets = [10,20,25,45];
+  return `
+    <div class="chat-overlay ${t.open?'open':''}" onclick="if(event.target===this) closeTimer()">
+      <div class="chat-panel" style="height:auto; max-height:70vh;">
+        <div class="chat-header">
+          <div class="title">⏱ Minuteur</div>
+          <button class="chat-close" onclick="closeTimer()">✕</button>
+        </div>
+        <div style="padding:20px;">
           ${t.label ? `<div class="timer-label">${escapeHtml(t.label)}</div>` : ''}
           <div class="timer-presets">
             ${presets.map(p=>`<button class="timer-preset ${t.duration===p*60?'active':''}" onclick="setTimerPreset(${p})">${p} min</button>`).join('')}
