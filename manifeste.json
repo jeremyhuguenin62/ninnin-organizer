@@ -1,0 +1,21 @@
+{
+  "name": "Ninnin Organizer",
+  "short_name": "Ninnin",
+  "start_url": "index.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "logo-ninnin.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "logo-ninnin.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
